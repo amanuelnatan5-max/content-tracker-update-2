@@ -42,6 +42,8 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.animation.animateColorAsState
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
@@ -157,7 +159,14 @@ private fun hashPattern(pattern:List<Int>,salt:ByteArray):ByteArray{val spec=PBE
 private fun enc(bytes:ByteArray)=android.util.Base64.encodeToString(bytes,android.util.Base64.NO_WRAP)
 private fun dec(text:String)=android.util.Base64.decode(text,android.util.Base64.NO_WRAP)
 private fun storePattern(prefs:android.content.SharedPreferences,pattern:List<Int>,biometric:Boolean){val salt=ByteArray(16).also{SecureRandom().nextBytes(it)};prefs.edit().putString("pattern_salt",enc(salt)).putString("pattern_hash",enc(hashPattern(pattern,salt))).putBoolean("biometric_enabled",biometric).apply()}
-private fun checkPattern(prefs:android.content.SharedPreferences,pattern:List<Int>):Boolean=try{val salt=dec(prefs.getString("pattern_salt","")?:return false);val expected=dec(prefs.getString("pattern_hash","")?:return false);MessageDigest.isEqual(expected,hashPattern(pattern,salt))}catch(_:Exception){false}
+private fun checkPattern(prefs:android.content.SharedPreferences,pattern:List<Int>):Boolean {
+    return try {
+        val saltText=prefs.getString("pattern_salt","") ?: ""
+        val hashText=prefs.getString("pattern_hash","") ?: ""
+        if(saltText.isBlank() || hashText.isBlank()) false
+        else MessageDigest.isEqual(dec(hashText),hashPattern(pattern,dec(saltText)))
+    } catch(_:Exception) { false }
+}
 private fun todayString():String{val c=Calendar.getInstance();return String.format(Locale.US,"%04d-%02d-%02d",c.get(Calendar.YEAR),c.get(Calendar.MONTH)+1,c.get(Calendar.DAY_OF_MONTH))}
 private fun tasksFor(day:DayBrief,data:AppData):List<DailyTask>{
     val result=mutableListOf(DailyTask("english","Complete today's English challenge",day.challenge))
