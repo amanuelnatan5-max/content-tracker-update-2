@@ -122,7 +122,7 @@ class MainActivity:FragmentActivity(){
         val prompt=BiometricPrompt(this,ContextCompat.getMainExecutor(this),object:BiometricPrompt.AuthenticationCallback(){
             override fun onAuthenticationSucceeded(result:BiometricPrompt.AuthenticationResult){onSuccess()}
             override fun onAuthenticationError(errorCode:Int,errString:CharSequence){if(errorCode==BiometricPrompt.ERROR_NEGATIVE_BUTTON)onFallback()else onError(errString.toString())}
-            override fun onAuthenticationFailed(){onError("Not recognized. Try again or use your pattern.")}
+            override fun onAuthenticationFailed(){ /* Keep the system prompt open so another fingerprint scan can be tried. */ }
         })
         val info=BiometricPrompt.PromptInfo.Builder().setTitle("Unlock Project Cypher").setSubtitle("Verify your identity to open your private workspace").setAllowedAuthenticators(BiometricManager.Authenticators.BIOMETRIC_WEAK).setNegativeButtonText("Use pattern").build()
         prompt.authenticate(info)
