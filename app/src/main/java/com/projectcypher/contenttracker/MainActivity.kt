@@ -30,6 +30,7 @@ import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.filled.Insights
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.Search
+import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.VideoLibrary
 import androidx.compose.material3.*
 import androidx.compose.material3.Typography
@@ -44,6 +45,8 @@ import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.text.font.FontWeight
@@ -75,27 +78,36 @@ private val Months=listOf("January","February","March","April","May","June","Jul
 private val Channels=listOf("YouTube","International TikTok","Ethiopian TikTok")
 private val Statuses=listOf("Planned","In Progress","Recorded","Edited / Ready","Published","Skipped")
 
-// Uses Android's default typeface so Samsung's selected system font and font scale are respected.
-private val DeviceTypography: Typography by lazy {
+// System keeps the phone's active Samsung/Android typeface. Other families are optional.
+private fun typographyFor(style: String): Typography {
+    val family = when (style) {
+        "sans" -> FontFamily.SansSerif
+        "serif" -> FontFamily.Serif
+        "mono" -> FontFamily.Monospace
+        "cursive" -> FontFamily.Cursive
+        else -> FontFamily.Default
+    }
     val base = Typography()
-    Typography(
-        displayLarge = base.displayLarge.copy(fontFamily = FontFamily.Default),
-        displayMedium = base.displayMedium.copy(fontFamily = FontFamily.Default),
-        displaySmall = base.displaySmall.copy(fontFamily = FontFamily.Default),
-        headlineLarge = base.headlineLarge.copy(fontFamily = FontFamily.Default),
-        headlineMedium = base.headlineMedium.copy(fontFamily = FontFamily.Default),
-        headlineSmall = base.headlineSmall.copy(fontFamily = FontFamily.Default),
-        titleLarge = base.titleLarge.copy(fontFamily = FontFamily.Default),
-        titleMedium = base.titleMedium.copy(fontFamily = FontFamily.Default),
-        titleSmall = base.titleSmall.copy(fontFamily = FontFamily.Default),
-        bodyLarge = base.bodyLarge.copy(fontFamily = FontFamily.Default),
-        bodyMedium = base.bodyMedium.copy(fontFamily = FontFamily.Default),
-        bodySmall = base.bodySmall.copy(fontFamily = FontFamily.Default),
-        labelLarge = base.labelLarge.copy(fontFamily = FontFamily.Default),
-        labelMedium = base.labelMedium.copy(fontFamily = FontFamily.Default),
-        labelSmall = base.labelSmall.copy(fontFamily = FontFamily.Default)
+    return Typography(
+        displayLarge = base.displayLarge.copy(fontFamily = family),
+        displayMedium = base.displayMedium.copy(fontFamily = family),
+        displaySmall = base.displaySmall.copy(fontFamily = family),
+        headlineLarge = base.headlineLarge.copy(fontFamily = family),
+        headlineMedium = base.headlineMedium.copy(fontFamily = family),
+        headlineSmall = base.headlineSmall.copy(fontFamily = family),
+        titleLarge = base.titleLarge.copy(fontFamily = family),
+        titleMedium = base.titleMedium.copy(fontFamily = family),
+        titleSmall = base.titleSmall.copy(fontFamily = family),
+        bodyLarge = base.bodyLarge.copy(fontFamily = family),
+        bodyMedium = base.bodyMedium.copy(fontFamily = family),
+        bodySmall = base.bodySmall.copy(fontFamily = family),
+        labelLarge = base.labelLarge.copy(fontFamily = family),
+        labelMedium = base.labelMedium.copy(fontFamily = family),
+        labelSmall = base.labelSmall.copy(fontFamily = family)
     )
 }
+
+private val LocalMotionEnabled = staticCompositionLocalOf { true }
 
 data class DayBrief(val date:String,val day:String,val weekday:String,val month:String,val mission:String,val challenge:String,val hook:String,val youtubeTitle:String,val youtubeAction:String,val ethiopianAction:String,val ethiopianTopic:String,val fitness:String)
 data class ContentItem(val key:String,val channel:String,val date:String,val label:String,val title:String,val hook:String,val brief:String,val production:String)
@@ -129,7 +141,7 @@ class MainActivity:FragmentActivity(){
                     onBackground = Color.White,
                     onSurface = Color.White
                 ),
-                typography = DeviceTypography
+                typography = typographyFor("system")
             ) {
             val data=remember{loadAppData(this@MainActivity)}
             var progress by remember{mutableStateOf(readProgress(prefs.getString("items","[]")?:"[]"))}
