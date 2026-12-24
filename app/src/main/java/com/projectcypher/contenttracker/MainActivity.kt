@@ -217,7 +217,10 @@ private fun writeDailyTicks(map:Map<String,Set<String>>):String {
 private fun hashPattern(pattern:List<Int>,salt:ByteArray):ByteArray{val spec=PBEKeySpec(pattern.joinToString("-").toCharArray(),salt,120000,256);return SecretKeyFactory.getInstance("PBKDF2WithHmacSHA1").generateSecret(spec).encoded}
 private fun enc(bytes:ByteArray)=android.util.Base64.encodeToString(bytes,android.util.Base64.NO_WRAP)
 private fun dec(text:String)=android.util.Base64.decode(text,android.util.Base64.NO_WRAP)
-private fun storePattern(prefs:android.content.SharedPreferences,pattern:List<Int>,biometric:Boolean){val salt=ByteArray(16).also{SecureRandom().nextBytes(it)};prefs.edit().putString("pattern_salt",enc(salt)).putString("pattern_hash",enc(hashPattern(pattern,salt))).putBoolean("biometric_enabled",biometric).apply()}
+private fun storePattern(prefs:android.content.SharedPreferences,pattern:List<Int>){
+    val salt=ByteArray(16).also{SecureRandom().nextBytes(it)}
+    prefs.edit().putString("pattern_salt",enc(salt)).putString("pattern_hash",enc(hashPattern(pattern,salt))).apply()
+}
 private fun checkPattern(prefs:android.content.SharedPreferences,pattern:List<Int>):Boolean {
     return try {
         val saltText=prefs.getString("pattern_salt","") ?: ""
@@ -256,49 +259,127 @@ private fun SecurityPanel(content:@Composable ColumnScope.()->Unit){
 }
 @Composable
 private fun SecuritySetupScreen(activity:MainActivity,prefs:android.content.SharedPreferences,done:()->Unit){
-    var step by remember{mutableStateOf("Create")};var first by remember{mutableStateOf<List<Int>?>(null)}
-    var message by remember{mutableStateOf("Connect at least four dots to create your pattern.")}
-    var useBiometric by remember{mutableStateOf(activity.biometricAvailable())};var canvasKey by remember{mutableIntStateOf(0)}
+    var step by remember{mutableStateOf("Create")}
+    var first by remember{mutableStateOf<List<Int>?>(null)}
+    var message by remember{mutableStateOf("Draw a pattern with at least four dots. This is your backup if fingerprint unlock is unavailable.")}
+    var canvasKey by remember{mutableIntStateOf(0)}
     AmbientBackground{
-        Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(24.dp),horizontalAlignment=Alignment.CenterHorizontally,verticalArrangement=Arrangement.Center){
-            BrandMark();Spacer(Modifier.height(22.dp));Text("PRIVATE WORKSPACE",color=Muted,fontSize=10.sp,letterSpacing=2.sp);Text("Set your lock",color=Color.White,fontSize=30.sp,fontWeight=FontWeight.Bold);Text("Your plans and progress stay behind your personal unlock.",color=Muted,fontSize=12.sp,textAlign=TextAlign.Center);Spacer(Modifier.height(22.dp))
+        Column(
+            Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(26.dp),
+            horizontalAlignment=Alignment.CenterHorizontally,
+            verticalArrangement=Arrangement.Center
+        ){
+            BrandMark()
+            Spacer(Modifier.height(24.dp))
+            Text("PRIVATE WORKSPACE",color=Muted,fontSize=12.sp,letterSpacing=1.8.sp)
+            Spacer(Modifier.height(8.dp))
+            Text("Create your backup pattern",color=Color.White,fontSize=26.sp,fontWeight=FontWeight.Bold,textAlign=TextAlign.Center)
+            Spacer(Modifier.height(8.dp))
+            Text("Fingerprint will be requested automatically whenever you open the app. Your pattern is the fallback.",color=Muted,fontSize=15.sp,lineHeight=21.sp,textAlign=TextAlign.Center)
+            Spacer(Modifier.height(22.dp))
             SecurityPanel{
-                Text(if(step=="Create")"CREATE PATTERN" else "CONFIRM PATTERN",color=Accent,fontSize=11.sp,fontWeight=FontWeight.Bold,letterSpacing=1.4.sp);Spacer(Modifier.height(7.dp));Text(message,color=Color.White,fontSize=12.sp,textAlign=TextAlign.Center)
+                Text(if(step=="Create")"CREATE PATTERN" else "CONFIRM PATTERN",color=Accent,fontSize=13.sp,fontWeight=FontWeight.Bold,letterSpacing=1.sp)
+                Spacer(Modifier.height(8.dp))
+                Text(message,color=Color.White,fontSize=15.sp,lineHeight=21.sp,textAlign=TextAlign.Center)
                 PatternCanvas(canvasKey){pattern->
-                    if(pattern.size<4){message="Use at least four dots.";canvasKey++}
-                    else if(step=="Create"){first=pattern;step="Confirm";message="Draw the same pattern again to confirm.";canvasKey++}
-                    else if(first==pattern){storePattern(prefs,pattern,useBiometric&&activity.biometricAvailable());done()}
-                    else{first=null;step="Create";message="The patterns didn't match. Start again.";canvasKey++}
-                }
-                Spacer(Modifier.height(9.dp))
-                Row(verticalAlignment=Alignment.CenterVertically){
-                    Column(Modifier.weight(1f)){Text("Fingerprint / face unlock",color=Color.White,fontSize=13.sp,fontWeight=FontWeight.SemiBold);Text(if(activity.biometricAvailable())"Use device biometrics next time. Pattern remains your fallback." else "No enrolled biometrics detected. Pattern lock will be used.",color=Muted,fontSize=10.sp)}
-                    Switch(checked=useBiometric&&activity.biometricAvailable(),onCheckedChange={useBiometric=it},enabled=activity.biometricAvailable())
+                    if(pattern.size<4){
+                        message="Use at least four dots."
+                        canvasKey++
+                    }else if(step=="Create"){
+                        first=pattern
+                        step="Confirm"
+                        message="Now draw the same pattern again."
+                        canvasKey++
+                    }else if(first==pattern){
+                        storePattern(prefs,pattern)
+                        done()
+                    }else{
+                        first=null
+                        step="Create"
+                        message="The patterns did not match. Please start again."
+                        canvasKey++
+                    }
                 }
             }
-            Text("Pattern is stored as a salted password hash in private app storage.",color=Muted,fontSize=9.sp,modifier=Modifier.padding(top=12.dp),textAlign=TextAlign.Center)
+            Text("Your pattern is stored as a salted hash in private app storage.",color=Muted,fontSize=12.sp,modifier=Modifier.padding(top=14.dp),textAlign=TextAlign.Center)
         }
     }
 }
 @Composable
 private fun SecurityUnlockScreen(activity:MainActivity,prefs:android.content.SharedPreferences,unlock:()->Unit){
-    var patternVisible by remember{mutableStateOf(!prefs.getBoolean("biometric_enabled",false)||!activity.biometricAvailable())}
-    var message by remember{mutableStateOf("Unlock to enter your private workspace.")};var canvasKey by remember{mutableIntStateOf(0)}
+    var patternVisible by remember{mutableStateOf(!activity.biometricAvailable())}
+    var message by remember{mutableStateOf("Verifying your fingerprint…")}
+    var canvasKey by remember{mutableIntStateOf(0)}
+
+    LaunchedEffect(Unit){
+        if(activity.biometricAvailable()){
+            activity.requestBiometric(
+                onSuccess=unlock,
+                onFallback={
+                    patternVisible=true
+                    message="Use your backup pattern to unlock."
+                },
+                onError={
+                    patternVisible=true
+                    message="Fingerprint unlock was unavailable. Draw your backup pattern."
+                }
+            )
+        }else{
+            patternVisible=true
+            message="Fingerprint is unavailable on this device. Draw your backup pattern."
+        }
+    }
+
     AmbientBackground{
-        Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(24.dp),horizontalAlignment=Alignment.CenterHorizontally,verticalArrangement=Arrangement.Center){
-            BrandMark();Spacer(Modifier.height(22.dp));Text("WELCOME BACK",color=Muted,fontSize=10.sp,letterSpacing=2.sp);Text("Project Cypher",color=Color.White,fontSize=29.sp,fontWeight=FontWeight.Bold);Text(message,color=Muted,fontSize=12.sp,textAlign=TextAlign.Center);Spacer(Modifier.height(22.dp))
-            SecurityPanel{
-                if(!patternVisible&&activity.biometricAvailable()&&prefs.getBoolean("biometric_enabled",false)){
-                    Icon(Icons.Default.Fingerprint,contentDescription=null,tint=Accent,modifier=Modifier.size(56.dp));Text("Unlock with fingerprint",color=Color.White,fontSize=17.sp,fontWeight=FontWeight.SemiBold)
-                    Button(onClick={activity.requestBiometric(unlock,{patternVisible=true;message="Draw your backup pattern."},{message=it})},modifier=Modifier.fillMaxWidth(),colors=ButtonDefaults.buttonColors(containerColor=Accent,contentColor=Bg)){Text("USE BIOMETRICS",fontWeight=FontWeight.Bold)}
-                    TextButton(onClick={patternVisible=true;message="Draw your pattern."}){Text("Use pattern instead",color=Muted)}
-                }else{
-                    Text("DRAW YOUR PATTERN",color=Accent,fontSize=11.sp,fontWeight=FontWeight.Bold,letterSpacing=1.4.sp)
-                    PatternCanvas(canvasKey){pattern->if(pattern.size<4){message="Connect at least four dots.";canvasKey++}else if(checkPattern(prefs,pattern))unlock()else{message="That pattern didn't match. Try again.";canvasKey++}}
-                    if(activity.biometricAvailable()&&prefs.getBoolean("biometric_enabled",false))TextButton(onClick={patternVisible=false;message="Use your fingerprint to unlock."}){Text("Switch to fingerprint",color=Accent)}
+        Column(
+            Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(26.dp),
+            horizontalAlignment=Alignment.CenterHorizontally,
+            verticalArrangement=Arrangement.Center
+        ){
+            BrandMark()
+            Spacer(Modifier.height(24.dp))
+            Text("PROJECT CYPHER",color=Accent,fontSize=12.sp,letterSpacing=1.8.sp)
+            Spacer(Modifier.height(8.dp))
+            Text("Welcome back",color=Color.White,fontSize=29.sp,fontWeight=FontWeight.Bold)
+            Spacer(Modifier.height(10.dp))
+            if(!patternVisible){
+                SecurityPanel{
+                    Icon(Icons.Default.Fingerprint,contentDescription=null,tint=Accent,modifier=Modifier.size(64.dp))
+                    Spacer(Modifier.height(12.dp))
+                    Text("Confirm with fingerprint",color=Color.White,fontSize=20.sp,fontWeight=FontWeight.SemiBold)
+                    Text("The fingerprint prompt appears automatically. Use your pattern if it does not work.",color=Muted,fontSize=14.sp,lineHeight=20.sp,textAlign=TextAlign.Center)
+                    Spacer(Modifier.height(10.dp))
+                    TextButton(onClick={
+                        patternVisible=true
+                        message="Draw your backup pattern."
+                    }){Text("Use pattern instead",color=Accent,fontSize=15.sp)}
+                }
+            }else{
+                SecurityPanel{
+                    Text("BACKUP PATTERN",color=Accent,fontSize=13.sp,fontWeight=FontWeight.Bold,letterSpacing=1.sp)
+                    Spacer(Modifier.height(8.dp))
+                    Text(message,color=Muted,fontSize=14.sp,lineHeight=20.sp,textAlign=TextAlign.Center)
+                    PatternCanvas(canvasKey){pattern->
+                        if(pattern.size<4){
+                            message="Connect at least four dots."
+                            canvasKey++
+                        }else if(checkPattern(prefs,pattern)){
+                            unlock()
+                        }else{
+                            message="That pattern did not match. Try again."
+                            canvasKey++
+                        }
+                    }
+                    if(activity.biometricAvailable()){
+                        TextButton(onClick={
+                            patternVisible=false
+                            message="Verifying your fingerprint…"
+                            activity.requestBiometric(unlock,{patternVisible=true;message="Use your backup pattern to unlock."},{patternVisible=true;message="Fingerprint unavailable. Use your pattern."})
+                        }){Text("Try fingerprint again",color=Accent,fontSize=14.sp)}
+                    }
                 }
             }
-            Text("The app locks automatically when you leave it.",color=Muted,fontSize=10.sp,modifier=Modifier.padding(top=14.dp))
+            Text("The app locks when you leave it.",color=Muted,fontSize=12.sp,modifier=Modifier.padding(top=14.dp))
         }
     }
 }
