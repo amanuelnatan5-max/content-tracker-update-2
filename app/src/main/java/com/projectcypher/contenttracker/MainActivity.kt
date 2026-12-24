@@ -1,12 +1,20 @@
 package com.projectcypher.contenttracker
 
 import android.os.Bundle
-import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
+import androidx.biometric.BiometricManager
+import androidx.biometric.BiometricPrompt
 import androidx.compose.animation.AnimatedContent
-import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.animateContentSize
+import androidx.compose.animation.core.*
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -17,8 +25,10 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.CalendarMonth
+import androidx.compose.material.icons.filled.Fingerprint
 import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.filled.Insights
+import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.VideoLibrary
 import androidx.compose.material3.*
@@ -26,317 +36,418 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.core.content.ContextCompat
+import androidx.fragment.app.FragmentActivity
 import org.json.JSONArray
 import org.json.JSONObject
+import java.security.MessageDigest
+import java.security.SecureRandom
 import java.util.Calendar
 import java.util.Locale
+import javax.crypto.SecretKeyFactory
+import javax.crypto.spec.PBEKeySpec
 
-private val Bg = Color(0xFF090B11)
-private val Panel = Color(0xFF151A25)
-private val Panel2 = Color(0xFF202838)
-private val Accent = Color(0xFF9B8CFF)
-private val Cyan = Color(0xFF64D9E8)
-private val Muted = Color(0xFF9AA4B5)
-private val Good = Color(0xFF72D6A0)
-private val Months = listOf("January","February","March","April","May","June","July","August","September","October","November","December")
-private val Channels = listOf("YouTube","International TikTok","Ethiopian TikTok")
-private val Statuses = listOf("Planned","In Progress","Recorded","Edited / Ready","Published","Skipped")
+private val Bg=Color(0xFF080A12)
+private val Panel=Color(0xFF151A28)
+private val Panel2=Color(0xFF20283B)
+private val Accent=Color(0xFFA795FF)
+private val Cyan=Color(0xFF67DCEB)
+private val Muted=Color(0xFF9BA6BB)
+private val Good=Color(0xFF75E0AA)
+private val Months=listOf("January","February","March","April","May","June","July","August","September","October","November","December")
+private val Channels=listOf("YouTube","International TikTok","Ethiopian TikTok")
+private val Statuses=listOf("Planned","In Progress","Recorded","Edited / Ready","Published","Skipped")
 
 data class DayBrief(val date:String,val day:String,val weekday:String,val month:String,val mission:String,val challenge:String,val hook:String,val youtubeTitle:String,val youtubeAction:String,val ethiopianAction:String,val ethiopianTopic:String,val fitness:String)
 data class ContentItem(val key:String,val channel:String,val date:String,val label:String,val title:String,val hook:String,val brief:String,val production:String)
 data class Progress(val status:String="Planned",val notes:String="",val url:String="",val views:String="")
+data class DailyTask(val id:String,val title:String,val detail:String)
 data class AppData(val days:List<DayBrief>,val items:List<ContentItem>)
 
-class MainActivity:ComponentActivity(){
- override fun onCreate(savedInstanceState:Bundle?){
-  super.onCreate(savedInstanceState)
-  val prefs=getSharedPreferences("project_cypher_progress",MODE_PRIVATE)
-  setContent {
-   val data=remember { loadAppData(this@MainActivity) }
-   var progress by remember { mutableStateOf(readProgress(prefs.getString("items","[]") ?: "[]")) }
-   val save:(String,Progress)->Unit={key,value->
-    progress=progress.toMutableMap().apply{put(key,value)}
-    prefs.edit().putString("items",writeProgress(progress)).apply()
-   }
-   CypherApp(data,progress,save)
-  }
- }
-}
-
-private fun loadAppData(activity:MainActivity):AppData {
- val yt=readCsv(activity,"content_plan/01_YouTube_2027_Content_Calendar.csv")
- val et=readCsv(activity,"content_plan/02_Ethiopian_TikTok_2027_Content_Calendar.csv")
- val intl=readCsv(activity,"content_plan/03_International_TikTok_365_Day_Calendar.csv")
- val master=readCsv(activity,"content_plan/04_Project_Cypher_Integrated_Master_Calendar_2027.csv")
- val items=mutableListOf<ContentItem>()
- yt.forEach { r->
-  val date=r["Publish_Date"].orEmpty()
-  items.add(ContentItem("youtube:"+date,"YouTube",date,"WEEKLY DOCUMENTARY",r["Video_Title_Working"].orEmpty(),r["Central_Story_Question"].orEmpty(),r["Story_Angle_and_Outline"].orEmpty(),listOf("English_Footage_to_Capture","Fitness_Footage_to_Capture","AI_and_Communication_Thread","Production_Note").mapNotNull{r[it]}.filter{it.isNotBlank()}.joinToString("\n\n")))
- }
- intl.forEach { r->
-  val label=r["Day_Label"].orEmpty()
-  val date=r["Publish_Date"].orEmpty()
-  items.add(ContentItem("international:"+label,"International TikTok",date,label,r["Original_Challenge_Prompt"].orEmpty(),r["Public_Episode_Hook"].orEmpty(),r["Documentary_Angle"].orEmpty(),listOf("Post_Attempt_Reflection","Suggested_Audience_Engagement","Editing_and_Production","YouTube_Master_Episode_Title").mapNotNull{r[it]}.filter{it.isNotBlank()}.joinToString("\n\n")))
- }
- et.forEach { r->
-  val date=r["Publish_Date"].orEmpty()
-  items.add(ContentItem("ethiopian:"+date,"Ethiopian TikTok",date,"WEEKLY AMHARIC ADAPTATION",r["Working_Post_Title_English"].orEmpty(),r["English_Hook_or_Open"].orEmpty(),r["Main_Story_Angle_English"].orEmpty(),listOf("Audience_Connection_English","Footage_to_Reuse_English","Positioning_Guardrail_English").mapNotNull{r[it]}.filter{it.isNotBlank()}.joinToString("\n\n")))
- }
- val days=master.map { r->DayBrief(r["Date"].orEmpty(),r["Day_of_Year"].orEmpty(),r["Weekday"].orEmpty(),r["Month"].orEmpty(),r["Project_Cypher_Monthly_English_Mission"].orEmpty(),r["International_TikTok_Challenge"].orEmpty(),r["International_TikTok_Hook"].orEmpty(),r["YouTube_Master_Episode_Title"].orEmpty(),r["YouTube_Action_Today"].orEmpty(),r["Ethiopian_TikTok_Action"].orEmpty(),r["Ethiopian_TikTok_Topic_if_Publish_Day"].orEmpty(),r["Fitness_Footage_or_Archive_Action"].orEmpty())}
- return AppData(days,items.sortedWith(compareBy<ContentItem>{it.date}.thenBy{it.channel}))
-}
-
-private fun readCsv(activity:MainActivity,path:String):List<Map<String,String>> = try {
- val raw=activity.assets.open(path).bufferedReader(Charsets.UTF_8).use{it.readText()}.removePrefix("\uFEFF")
- val rows=parseCsv(raw)
- if(rows.isEmpty()) emptyList() else {
-  val headers=rows.first()
-  rows.drop(1).filter{row->row.any{it.isNotBlank()}}.map{row->headers.mapIndexedNotNull{i,name->if(name.isBlank()) null else name to row.getOrElse(i){""}}.toMap()}
- }
-} catch(_:Exception){emptyList()}
-
-private fun parseCsv(text:String):List<List<String>> {
- val output=mutableListOf<List<String>>()
- var row=mutableListOf<String>()
- val cell=StringBuilder()
- var quoted=false
- var i=0
- while(i<text.length){
-  val c=text[i]
-  when {
-   c=='"' && quoted && i+1<text.length && text[i+1]=='"'->{cell.append('"');i++}
-   c=='"'->quoted=!quoted
-   c==',' && !quoted->{row.add(cell.toString());cell.setLength(0)}
-   (c=='\n'||c=='\r') && !quoted->{row.add(cell.toString());cell.setLength(0);if(row.any{it.isNotBlank()})output.add(row);row=mutableListOf();if(c=='\r'&&i+1<text.length&&text[i+1]=='\n')i++}
-   else->cell.append(c)
-  }
-  i++
- }
- if(cell.isNotEmpty()||row.isNotEmpty()){row.add(cell.toString());if(row.any{it.isNotBlank()})output.add(row)}
- return output
-}
-
-private fun readProgress(raw:String):Map<String,Progress> = try {
- val a=JSONArray(raw)
- (0 until a.length()).associate{i->
-  val o=a.getJSONObject(i)
-  o.getString("key") to Progress(o.optString("status","Planned"),o.optString("notes"),o.optString("url"),o.optString("views"))
- }
-} catch(_:Exception){emptyMap()}
-
-private fun writeProgress(map:Map<String,Progress>):String=JSONArray().apply{
- map.forEach{(key,p)->put(JSONObject().apply{put("key",key);put("status",p.status);put("notes",p.notes);put("url",p.url);put("views",p.views)})}
-}.toString()
-
-private fun todayString():String {
- val c=Calendar.getInstance()
- return String.format(Locale.US,"%04d-%02d-%02d",c.get(Calendar.YEAR),c.get(Calendar.MONTH)+1,c.get(Calendar.DAY_OF_MONTH))
-}
-
-@OptIn(ExperimentalMaterial3Api::class)
-@Composable
-private fun CypherApp(data:AppData,progress:Map<String,Progress>,save:(String,Progress)->Unit){
- var tab by remember{mutableStateOf("Home")}
- var channel by remember{mutableStateOf(Channels.first())}
- var query by remember{mutableStateOf("")}
- var selectedDate by remember{mutableStateOf(data.days.firstOrNull{it.date>=todayString()}?.date ?: data.days.firstOrNull()?.date.orEmpty())}
- var month by remember{mutableIntStateOf(0)}
- var selected by remember{mutableStateOf<ContentItem?>(null)}
- MaterialTheme(colorScheme=darkColorScheme(background=Bg,surface=Panel,primary=Accent,secondary=Cyan,onBackground=Color.White,onSurface=Color.White,onSurfaceVariant=Muted)){
-  Scaffold(containerColor=Bg,bottomBar={
-   NavigationBar(containerColor=Panel){
-    listOf("Home","Calendar","Channels","Library","Insights").forEach{name->
-     val icon=when(name){"Home"->Icons.Default.Home;"Calendar"->Icons.Default.CalendarMonth;"Channels"->Icons.Default.VideoLibrary;"Library"->Icons.Default.Search;else->Icons.Default.Insights}
-     NavigationBarItem(selected=tab==name,onClick={tab=name},icon={Icon(icon,name)},label={Text(name,fontSize=10.sp)})
+class MainActivity:FragmentActivity(){
+    var backgroundLockCallback:(()->Unit)?=null
+    fun biometricAvailable():Boolean=BiometricManager.from(this).canAuthenticate(BiometricManager.Authenticators.BIOMETRIC_WEAK)==BiometricManager.BIOMETRIC_SUCCESS
+    fun requestBiometric(onSuccess:()->Unit,onFallback:()->Unit,onError:(String)->Unit){
+        val prompt=BiometricPrompt(this,ContextCompat.getMainExecutor(this),object:BiometricPrompt.AuthenticationCallback(){
+            override fun onAuthenticationSucceeded(result:BiometricPrompt.AuthenticationResult){onSuccess()}
+            override fun onAuthenticationError(errorCode:Int,errString:CharSequence){if(errorCode==BiometricPrompt.ERROR_NEGATIVE_BUTTON)onFallback()else onError(errString.toString())}
+            override fun onAuthenticationFailed(){onError("Not recognized. Try again or use your pattern.")}
+        })
+        val info=BiometricPrompt.PromptInfo.Builder().setTitle("Unlock Project Cypher").setSubtitle("Verify your identity to open your private workspace").setAllowedAuthenticators(BiometricManager.Authenticators.BIOMETRIC_WEAK).setNegativeButtonText("Use pattern").build()
+        prompt.authenticate(info)
     }
-   }
-  }){pad->
-   Column(Modifier.fillMaxSize().padding(pad)){
-    Header()
-    AnimatedContent(targetState=tab,label="tab"){
-     when(it){
-      "Home"->HomeScreen(data,progress,selectedDate){selected=it}
-      "Calendar"->CalendarScreen(data,selectedDate,{selectedDate=it},month,{month=(month+it+12)%12}){date->selected=data.items.firstOrNull{it.date==date&&it.channel=="YouTube"}?:data.items.firstOrNull{it.date==date&&it.channel=="International TikTok"}}
-      "Channels"->ChannelScreen(data,progress,channel,{channel=it}){selected=it}
-      "Library"->LibraryScreen(data,progress,query,{query=it}){selected=it}
-      else->InsightsScreen(data,progress)
-     }
+    override fun onCreate(savedInstanceState:Bundle?){
+        super.onCreate(savedInstanceState)
+        window.setFlags(android.view.WindowManager.LayoutParams.FLAG_SECURE,android.view.WindowManager.LayoutParams.FLAG_SECURE)
+        val prefs=getSharedPreferences("project_cypher_secure",MODE_PRIVATE)
+        setContent{
+            val data=remember{loadAppData(this@MainActivity)}
+            var progress by remember{mutableStateOf(readProgress(prefs.getString("items","[]")?:"[]"))}
+            var ticks by remember{mutableStateOf(readDailyTicks(prefs.getString("daily_ticks","[]")?:"[]"))}
+            var configured by remember{mutableStateOf(prefs.getString("pattern_hash",null)!=null)}
+            var unlocked by remember{mutableStateOf(false)}
+            val saveProgress:(String,Progress)->Unit={key,value->progress=progress.toMutableMap().apply{put(key,value)};prefs.edit().putString("items",writeProgress(progress)).apply()}
+            val toggleDaily:(String,String)->Unit={date,task->
+                val next=ticks.toMutableMap()
+                val checks=(next[date]?:emptySet()).toMutableSet()
+                if(checks.contains(task))checks.remove(task)else checks.add(task)
+                next[date]=checks;ticks=next;prefs.edit().putString("daily_ticks",writeDailyTicks(ticks)).apply()
+            }
+            DisposableEffect(this@MainActivity){backgroundLockCallback={unlocked=false};onDispose{backgroundLockCallback=null}}
+            when{
+                !configured->SecuritySetupScreen(this@MainActivity,prefs){configured=true;unlocked=true}
+                !unlocked->SecurityUnlockScreen(this@MainActivity,prefs){unlocked=true}
+                else->ProjectWorkspace(data,progress,ticks,saveProgress,toggleDaily){unlocked=false}
+            }
+        }
     }
-   }
-  }
-  selected?.let{item->ItemEditor(item,progress[item.key]?:Progress(),{save(item.key,it);selected=null},{selected=null})}
- }
+    override fun onStop(){backgroundLockCallback?.invoke();super.onStop()}
+}
+
+private fun loadAppData(activity:MainActivity):AppData{
+    val yt=readCsv(activity,"content_plan/01_YouTube_2027_Content_Calendar.csv")
+    val et=readCsv(activity,"content_plan/02_Ethiopian_TikTok_2027_Content_Calendar.csv")
+    val intl=readCsv(activity,"content_plan/03_International_TikTok_365_Day_Calendar.csv")
+    val master=readCsv(activity,"content_plan/04_Project_Cypher_Integrated_Master_Calendar_2027.csv")
+    val all=mutableListOf<ContentItem>()
+    yt.forEach{r->
+        val date=r["Publish_Date"].orEmpty()
+        all.add(ContentItem("youtube:"+date,"YouTube",date,"WEEKLY DOCUMENTARY",r["Video_Title_Working"].orEmpty(),r["Central_Story_Question"].orEmpty(),r["Story_Angle_and_Outline"].orEmpty(),listOf("English_Footage_to_Capture","Fitness_Footage_to_Capture","AI_and_Communication_Thread","Production_Note").mapNotNull{r[it]}.filter{it.isNotBlank()}.joinToString("\n\n")))
+    }
+    intl.forEach{r->
+        val label=r["Day_Label"].orEmpty();val date=r["Publish_Date"].orEmpty()
+        all.add(ContentItem("international:"+label,"International TikTok",date,label,r["Original_Challenge_Prompt"].orEmpty(),r["Public_Episode_Hook"].orEmpty(),r["Documentary_Angle"].orEmpty(),listOf("Post_Attempt_Reflection","Suggested_Audience_Engagement","Editing_and_Production","YouTube_Master_Episode_Title").mapNotNull{r[it]}.filter{it.isNotBlank()}.joinToString("\n\n")))
+    }
+    et.forEach{r->
+        val date=r["Publish_Date"].orEmpty()
+        all.add(ContentItem("ethiopian:"+date,"Ethiopian TikTok",date,"WEEKLY AMHARIC ADAPTATION",r["Working_Post_Title_English"].orEmpty(),r["English_Hook_or_Open"].orEmpty(),r["Main_Story_Angle_English"].orEmpty(),listOf("Audience_Connection_English","Footage_to_Reuse_English","Positioning_Guardrail_English").mapNotNull{r[it]}.filter{it.isNotBlank()}.joinToString("\n\n")))
+    }
+    val days=master.map{r->DayBrief(r["Date"].orEmpty(),r["Day_of_Year"].orEmpty(),r["Weekday"].orEmpty(),r["Month"].orEmpty(),r["Project_Cypher_Monthly_English_Mission"].orEmpty(),r["International_TikTok_Challenge"].orEmpty(),r["International_TikTok_Hook"].orEmpty(),r["YouTube_Master_Episode_Title"].orEmpty(),r["YouTube_Action_Today"].orEmpty(),r["Ethiopian_TikTok_Action"].orEmpty(),r["Ethiopian_TikTok_Topic_if_Publish_Day"].orEmpty(),r["Fitness_Footage_or_Archive_Action"].orEmpty())}
+    return AppData(days,all.sortedWith(compareBy<ContentItem>{it.date}.thenBy{it.channel}))
+}
+private fun readCsv(activity:MainActivity,path:String):List<Map<String,String>> = try{
+    val raw=activity.assets.open(path).bufferedReader(Charsets.UTF_8).use{it.readText()}.removePrefix("\uFEFF")
+    val rows=parseCsv(raw)
+    if(rows.isEmpty())emptyList()else{val headers=rows.first();rows.drop(1).filter{row->row.any{it.isNotBlank()}}.map{row->headers.mapIndexedNotNull{i,name->if(name.isBlank())null else name to row.getOrElse(i){""}}.toMap()}}
+}catch(_:Exception){emptyList()}
+private fun parseCsv(text:String):List<List<String>>{
+    val out=mutableListOf<List<String>>();var row=mutableListOf<String>();val cell=StringBuilder();var quote=false;var i=0
+    while(i<text.length){val c=text[i];when{c=='"'&&quote&&i+1<text.length&&text[i+1]=='"'->{cell.append('"');i++};c=='"'->quote=!quote;c==','&&!quote->{row.add(cell.toString());cell.setLength(0)};(c=='\n'||c=='\r')&&!quote->{row.add(cell.toString());cell.setLength(0);if(row.any{it.isNotBlank()})out.add(row);row=mutableListOf();if(c=='\r'&&i+1<text.length&&text[i+1]=='\n')i++};else->cell.append(c)};i++}
+    if(cell.isNotEmpty()||row.isNotEmpty()){row.add(cell.toString());if(row.any{it.isNotBlank()})out.add(row)}
+    return out
+}
+private fun readProgress(raw:String):Map<String,Progress> = try{val a=JSONArray(raw);(0 until a.length()).associate{i->val o=a.getJSONObject(i);o.getString("key") to Progress(o.optString("status","Planned"),o.optString("notes"),o.optString("url"),o.optString("views"))}}catch(_:Exception){emptyMap()}
+private fun writeProgress(map:Map<String,Progress>):String=JSONArray().apply{map.forEach{(k,p)->put(JSONObject().apply{put("key",k);put("status",p.status);put("notes",p.notes);put("url",p.url);put("views",p.views)})}}.toString()
+private fun readDailyTicks(raw:String):Map<String,Set<String>> = try{val a=JSONArray(raw);(0 until a.length()).associate{i->val o=a.getJSONObject(i);val c=o.optJSONArray("checks")?:JSONArray();o.getString("date") to (0 until c.length()).map{c.getString(it)}.toSet()}}catch(_:Exception){emptyMap()}
+private fun writeDailyTicks(map:Map<String,Set<String>>):String=JSONArray().apply{map.forEach{(d,c)->put(JSONObject().apply{put("date",d);put("checks",JSONArray().apply{c.forEach{put(it)}})}})}.toString()
+private fun hashPattern(pattern:List<Int>,salt:ByteArray):ByteArray{val spec=PBEKeySpec(pattern.joinToString("-").toCharArray(),salt,120000,256);return SecretKeyFactory.getInstance("PBKDF2WithHmacSHA1").generateSecret(spec).encoded}
+private fun enc(bytes:ByteArray)=android.util.Base64.encodeToString(bytes,android.util.Base64.NO_WRAP)
+private fun dec(text:String)=android.util.Base64.decode(text,android.util.Base64.NO_WRAP)
+private fun storePattern(prefs:android.content.SharedPreferences,pattern:List<Int>,biometric:Boolean){val salt=ByteArray(16).also{SecureRandom().nextBytes(it)};prefs.edit().putString("pattern_salt",enc(salt)).putString("pattern_hash",enc(hashPattern(pattern,salt))).putBoolean("biometric_enabled",biometric).apply()}
+private fun checkPattern(prefs:android.content.SharedPreferences,pattern:List<Int>):Boolean=try{val salt=dec(prefs.getString("pattern_salt","")?:return false);val expected=dec(prefs.getString("pattern_hash","")?:return false);MessageDigest.isEqual(expected,hashPattern(pattern,salt))}catch(_:Exception){false}
+private fun todayString():String{val c=Calendar.getInstance();return String.format(Locale.US,"%04d-%02d-%02d",c.get(Calendar.YEAR),c.get(Calendar.MONTH)+1,c.get(Calendar.DAY_OF_MONTH))}
+private fun tasksFor(day:DayBrief,data:AppData):List<DailyTask>{
+    val result=mutableListOf(DailyTask("english","Complete today's English challenge",day.challenge))
+    data.items.firstOrNull{it.channel=="YouTube"&&it.date==day.date}?.let{result.add(DailyTask("youtube","YouTube: "+it.title,day.youtubeAction))}
+    data.items.firstOrNull{it.channel=="Ethiopian TikTok"&&it.date==day.date}?.let{result.add(DailyTask("ethiopian","Ethiopian TikTok: "+it.title,day.ethiopianAction))}
+    if(day.fitness.isNotBlank())result.add(DailyTask("fitness","Fitness / recovery archive",day.fitness))
+    return result
 }
 
 @Composable
-private fun Header(){
- Row(Modifier.fillMaxWidth().padding(horizontal=20.dp,vertical=13.dp),verticalAlignment=Alignment.CenterVertically){
-  Box(Modifier.size(38.dp).clip(RoundedCornerShape(12.dp)).background(Accent.copy(alpha=.17f)),contentAlignment=Alignment.Center){Text("C",color=Accent,fontWeight=FontWeight.Black,fontSize=22.sp)}
-  Spacer(Modifier.width(10.dp))
-  Column{Text("PROJECT CYPHER",color=Accent,fontSize=10.sp,letterSpacing=2.5.sp,fontWeight=FontWeight.Bold);Text("CONTENT WORKSPACE",color=Muted,fontSize=9.sp,letterSpacing=1.8.sp)}
-  Spacer(Modifier.weight(1f));Text("2027",color=Color.White,fontWeight=FontWeight.Bold)
- }
+private fun AmbientBackground(content:@Composable BoxScope.()->Unit){
+    val t=rememberInfiniteTransition(label="ambient")
+    val phase by t.animateFloat(0f,1f,infiniteRepeatable(tween(7000,easing=FastOutSlowInEasing),RepeatMode.Reverse),label="ambient-phase")
+    Box(Modifier.fillMaxSize().background(Brush.linearGradient(listOf(Bg,Panel.copy(alpha=.8f),Bg),start=Offset(phase*900f,0f),end=Offset(900f,900f-phase*700f))),content=content)
+}
+@Composable
+private fun BrandMark(){
+    val t=rememberInfiniteTransition(label="brand")
+    val alpha by t.animateFloat(.55f,1f,infiniteRepeatable(tween(1600),RepeatMode.Reverse),label="brand-alpha")
+    Box(Modifier.size(72.dp).clip(RoundedCornerShape(23.dp)).background(Brush.linearGradient(listOf(Accent.copy(alpha=.28f),Cyan.copy(alpha=.14f)))),contentAlignment=Alignment.Center){Text("C",color=Accent.copy(alpha=alpha),fontSize=44.sp,fontWeight=FontWeight.Black)}
+}
+@Composable
+private fun SecurityPanel(content:@Composable ColumnScope.()->Unit){
+    Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(24.dp)).background(Brush.linearGradient(listOf(Panel.copy(alpha=.98f),Panel2.copy(alpha=.92f)))).padding(20.dp),horizontalAlignment=Alignment.CenterHorizontally,content=content)
+}
+@Composable
+private fun SecuritySetupScreen(activity:MainActivity,prefs:android.content.SharedPreferences,done:()->Unit){
+    var step by remember{mutableStateOf("Create")};var first by remember{mutableStateOf<List<Int>?>(null)}
+    var message by remember{mutableStateOf("Connect at least four dots to create your pattern.")}
+    var useBiometric by remember{mutableStateOf(activity.biometricAvailable())};var canvasKey by remember{mutableIntStateOf(0)}
+    AmbientBackground{
+        Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(24.dp),horizontalAlignment=Alignment.CenterHorizontally,verticalArrangement=Arrangement.Center){
+            BrandMark();Spacer(Modifier.height(22.dp));Text("PRIVATE WORKSPACE",color=Muted,fontSize=10.sp,letterSpacing=2.sp);Text("Set your lock",color=Color.White,fontSize=30.sp,fontWeight=FontWeight.Bold);Text("Your plans and progress stay behind your personal unlock.",color=Muted,fontSize=12.sp,textAlign=TextAlign.Center);Spacer(Modifier.height(22.dp))
+            SecurityPanel{
+                Text(if(step=="Create")"CREATE PATTERN" else "CONFIRM PATTERN",color=Accent,fontSize=11.sp,fontWeight=FontWeight.Bold,letterSpacing=1.4.sp);Spacer(Modifier.height(7.dp));Text(message,color=Color.White,fontSize=12.sp,textAlign=TextAlign.Center)
+                PatternCanvas(canvasKey){pattern->
+                    if(pattern.size<4){message="Use at least four dots.";canvasKey++}
+                    else if(step=="Create"){first=pattern;step="Confirm";message="Draw the same pattern again to confirm.";canvasKey++}
+                    else if(first==pattern){storePattern(prefs,pattern,useBiometric&&activity.biometricAvailable());done()}
+                    else{first=null;step="Create";message="The patterns didn't match. Start again.";canvasKey++}
+                }
+                Spacer(Modifier.height(9.dp))
+                Row(verticalAlignment=Alignment.CenterVertically){
+                    Column(Modifier.weight(1f)){Text("Fingerprint / face unlock",color=Color.White,fontSize=13.sp,fontWeight=FontWeight.SemiBold);Text(if(activity.biometricAvailable())"Use device biometrics next time. Pattern remains your fallback." else "No enrolled biometrics detected. Pattern lock will be used.",color=Muted,fontSize=10.sp)}
+                    Switch(checked=useBiometric&&activity.biometricAvailable(),onCheckedChange={useBiometric=it},enabled=activity.biometricAvailable())
+                }
+            }
+            Text("Pattern is stored as a salted password hash in private app storage.",color=Muted,fontSize=9.sp,modifier=Modifier.padding(top=12.dp),textAlign=TextAlign.Center)
+        }
+    }
+}
+@Composable
+private fun SecurityUnlockScreen(activity:MainActivity,prefs:android.content.SharedPreferences,unlock:()->Unit){
+    var patternVisible by remember{mutableStateOf(!prefs.getBoolean("biometric_enabled",false)||!activity.biometricAvailable())}
+    var message by remember{mutableStateOf("Unlock to enter your private workspace.")};var canvasKey by remember{mutableIntStateOf(0)}
+    AmbientBackground{
+        Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(24.dp),horizontalAlignment=Alignment.CenterHorizontally,verticalArrangement=Arrangement.Center){
+            BrandMark();Spacer(Modifier.height(22.dp));Text("WELCOME BACK",color=Muted,fontSize=10.sp,letterSpacing=2.sp);Text("Project Cypher",color=Color.White,fontSize=29.sp,fontWeight=FontWeight.Bold);Text(message,color=Muted,fontSize=12.sp,textAlign=TextAlign.Center);Spacer(Modifier.height(22.dp))
+            SecurityPanel{
+                if(!patternVisible&&activity.biometricAvailable()&&prefs.getBoolean("biometric_enabled",false)){
+                    Icon(Icons.Default.Fingerprint,contentDescription=null,tint=Accent,modifier=Modifier.size(56.dp));Text("Unlock with fingerprint",color=Color.White,fontSize=17.sp,fontWeight=FontWeight.SemiBold)
+                    Button(onClick={activity.requestBiometric(unlock,{patternVisible=true;message="Draw your backup pattern."},{message=it})},modifier=Modifier.fillMaxWidth(),colors=ButtonDefaults.buttonColors(containerColor=Accent,contentColor=Bg)){Text("USE BIOMETRICS",fontWeight=FontWeight.Bold)}
+                    TextButton(onClick={patternVisible=true;message="Draw your pattern."}){Text("Use pattern instead",color=Muted)}
+                }else{
+                    Text("DRAW YOUR PATTERN",color=Accent,fontSize=11.sp,fontWeight=FontWeight.Bold,letterSpacing=1.4.sp)
+                    PatternCanvas(canvasKey){pattern->if(pattern.size<4){message="Connect at least four dots.";canvasKey++}else if(checkPattern(prefs,pattern))unlock()else{message="That pattern didn't match. Try again.";canvasKey++}}
+                    if(activity.biometricAvailable()&&prefs.getBoolean("biometric_enabled",false))TextButton(onClick={patternVisible=false;message="Use your fingerprint to unlock."}){Text("Switch to fingerprint",color=Accent)}
+                }
+            }
+            Text("The app locks automatically when you leave it.",color=Muted,fontSize=10.sp,modifier=Modifier.padding(top=14.dp))
+        }
+    }
+}
+@Composable
+private fun PatternCanvas(key:Int,onComplete:(List<Int>)->Unit){
+    val selected=remember(key){mutableStateListOf<Int>()}
+    Canvas(Modifier.fillMaxWidth().aspectRatio(1f).clip(RoundedCornerShape(20.dp)).background(Color(0xFF0D1220)).pointerInput(key){
+        detectDragGestures(
+            onDragStart={p->hitDot(p,size.width,size.height)?.let{if(!selected.contains(it))selected.add(it)}},
+            onDrag={change,_->hitDot(change.position,size.width,size.height)?.let{if(!selected.contains(it))selected.add(it)};change.consume()},
+            onDragEnd={onComplete(selected.toList())},onDragCancel={selected.clear()}
+        )
+    }){
+        val side=minOf(size.width,size.height);val left=(size.width-side)/2f;val top=(size.height-side)/2f
+        val pts=(0..8).map{i->Offset(left+side*(.2f+(i%3)*.3f),top+side*(.2f+(i/3)*.3f))}
+        if(selected.size>1){val path=Path();path.moveTo(pts[selected.first()].x,pts[selected.first()].y);selected.drop(1).forEach{path.lineTo(pts[it].x,pts[it].y)};drawPath(path,Accent.copy(alpha=.9f),style=Stroke(width=7.dp.toPx(),cap=StrokeCap.Round))}
+        pts.forEachIndexed{i,p->if(selected.contains(i))drawCircle(Cyan.copy(alpha=.55f),22.dp.toPx(),p,style=Stroke(width=2.dp.toPx()));drawCircle(if(selected.contains(i))Accent else Muted.copy(alpha=.7f),if(selected.contains(i))13.dp.toPx() else 9.dp.toPx(),p)}
+    }
+}
+private fun hitDot(position:Offset,width:Float,height:Float):Int?{
+    val side=minOf(width,height);val left=(width-side)/2f;val top=(height-side)/2f;var chosen:Int?=null;var best=Float.MAX_VALUE
+    for(i in 0..8){val p=Offset(left+side*(.2f+(i%3)*.3f),top+side*(.2f+(i/3)*.3f));val dx=position.x-p.x;val dy=position.y-p.y;val d=dx*dx+dy*dy;if(d<best){best=d;chosen=i}}
+    return if(best<(side*.15f)*(side*.15f))chosen else null
 }
 
+@Composable
+private fun ProjectWorkspace(data:AppData,progress:Map<String,Progress>,ticks:Map<String,Set<String>>,saveProgress:(String,Progress)->Unit,toggleDaily:(String,String)->Unit,onLock:()->Unit){
+    var tab by remember{mutableStateOf("Home")};var channel by remember{mutableStateOf(Channels.first())};var query by remember{mutableStateOf("")}
+    var selectedDate by remember{mutableStateOf(data.days.firstOrNull{it.date>=todayString()}?.date?:data.days.firstOrNull()?.date.orEmpty())}
+    var month by remember{mutableIntStateOf(((selectedDate.substringOrNull(5,7)?.toIntOrNull()?:1)-1).coerceIn(0,11))}
+    var opened by remember{mutableStateOf<ContentItem?>(null)}
+    Scaffold(containerColor=Color.Transparent,bottomBar={
+        NavigationBar(containerColor=Panel.copy(alpha=.98f)){
+            listOf("Home","Calendar","Channels","Library","Insights").forEach{name->
+                val icon=when(name){"Home"->Icons.Default.Home;"Calendar"->Icons.Default.CalendarMonth;"Channels"->Icons.Default.VideoLibrary;"Library"->Icons.Default.Search;else->Icons.Default.Insights}
+                NavigationBarItem(selected=tab==name,onClick={tab=name},icon={Icon(icon,name)},label={Text(name,fontSize=10.sp)},colors=NavigationBarItemDefaults.colors(selectedIconColor=Accent,selectedTextColor=Accent,indicatorColor=Accent.copy(alpha=.14f),unselectedIconColor=Muted,unselectedTextColor=Muted))
+            }
+        }
+    }){padding->
+        AmbientBackground{
+            Column(Modifier.fillMaxSize().padding(padding)){
+                WorkspaceHeader(onLock)
+                AnimatedContent(targetState=tab,transitionSpec={fadeIn(tween(260))+slideInHorizontally(tween(260)){it/16} togetherWith fadeOut(tween(150))},label="page"){
+                    when(it){
+                        "Home"->HomeScreen(data,progress,selectedDate){opened=it}
+                        "Calendar"->CalendarScreen(data,progress,ticks,selectedDate,{selectedDate=it},month,{month=(month+it+12)%12},toggleDaily){opened=it}
+                        "Channels"->ChannelScreen(data,progress,channel,{channel=it}){opened=it}
+                        "Library"->LibraryScreen(data,progress,query,{query=it}){opened=it}
+                        else->InsightsScreen(data,progress)
+                    }
+                }
+            }
+        }
+    }
+    opened?.let{item->ItemEditor(item,progress[item.key]?:Progress(),{saveProgress(item.key,it);opened=null},{opened=null})}
+}
+private fun String.substringOrNull(start:Int,end:Int)=if(length>=end)substring(start,end)else null
+@Composable
+private fun WorkspaceHeader(onLock:()->Unit){
+    val t=rememberInfiniteTransition(label="header-logo");val alpha by t.animateFloat(.6f,1f,infiniteRepeatable(tween(1700),RepeatMode.Reverse),label="alpha")
+    Row(Modifier.fillMaxWidth().padding(horizontal=18.dp,vertical=10.dp),verticalAlignment=Alignment.CenterVertically){
+        Box(Modifier.size(38.dp).clip(RoundedCornerShape(12.dp)).background(Accent.copy(alpha=.16f)),contentAlignment=Alignment.Center){Text("C",color=Accent.copy(alpha=alpha),fontSize=24.sp,fontWeight=FontWeight.Black)}
+        Spacer(Modifier.width(10.dp));Column{Text("PROJECT CYPHER",color=Accent,fontSize=10.sp,letterSpacing=2.2.sp,fontWeight=FontWeight.Bold);Text("CONTENT WORKSPACE",color=Muted,fontSize=9.sp,letterSpacing=1.5.sp)}
+        Spacer(Modifier.weight(1f));Text("2027",color=Color.White,fontWeight=FontWeight.Bold,fontSize=13.sp);IconButton(onClick=onLock){Icon(Icons.Default.Lock,contentDescription="Lock app",tint=Muted)}
+    }
+}
 @Composable
 private fun HomeScreen(data:AppData,progress:Map<String,Progress>,date:String,open:(ContentItem)->Unit){
- val day=data.days.firstOrNull{it.date==date}?:data.days.firstOrNull()
- val yt=data.items.filter{it.channel=="YouTube"}
- val intl=data.items.filter{it.channel=="International TikTok"}
- val eth=data.items.filter{it.channel=="Ethiopian TikTok"}
- LazyColumn(Modifier.fillMaxSize().padding(horizontal=18.dp),verticalArrangement=Arrangement.spacedBy(12.dp),contentPadding=PaddingValues(bottom=20.dp)){
-  item{
-   Text("YOUR YEAR, IN MOTION",color=Muted,fontSize=10.sp,letterSpacing=2.sp)
-   Text(day?.date?: "2027",color=Color.White,fontSize=28.sp,fontWeight=FontWeight.Bold)
-   Text("Day "+(day?.day?: "001")+" · "+(day?.weekday.orEmpty())+" · "+(day?.month.orEmpty()),color=Accent,fontSize=13.sp,fontWeight=FontWeight.SemiBold)
-  }
-  item{Card(colors=CardDefaults.cardColors(containerColor=Panel),shape=RoundedCornerShape(20.dp)){Column(Modifier.padding(17.dp)){Text("MONTHLY ENGLISH MISSION",color=Muted,fontSize=10.sp,letterSpacing=1.5.sp);Text(day?.mission?: "Break the Silence",color=Color.White,fontSize=21.sp,fontWeight=FontWeight.Bold);Text("Two transformations. One year. Real evidence.",color=Muted,fontSize=12.sp)}}}
-  item{BriefCard("INTERNATIONAL TIKTOK · "+(day?.day.orEmpty()),day?.challenge.orEmpty(),day?.hook.orEmpty(),Accent){data.items.firstOrNull{it.channel=="International TikTok"&&it.date==date}?.let(open)}}
-  item{BriefCard("YOUTUBE MASTER STORY",day?.youtubeTitle.orEmpty(),day?.youtubeAction.orEmpty(),Cyan){data.items.firstOrNull{it.channel=="YouTube"&&it.date==date}?.let(open)}}
-  item{BriefCard("ETHIOPIAN TIKTOK",day?.ethiopianTopic?.takeIf{it.isNotBlank()}?: "No scheduled post today",day?.ethiopianAction.orEmpty(),Good){data.items.firstOrNull{it.channel=="Ethiopian TikTok"&&it.date==date}?.let(open)}}
-  item{BriefCard("FITNESS / MEMORY BANK","Capture real life, not extra workouts",day?.fitness.orEmpty(),Muted){}}
-  item{
-   Text("CHANNEL PROGRESS",color=Muted,fontSize=10.sp,letterSpacing=2.sp)
-   Row(horizontalArrangement=Arrangement.spacedBy(8.dp)){
-    ProgressTile("YouTube",yt,progress,Modifier.weight(1f))
-    ProgressTile("International",intl,progress,Modifier.weight(1f))
-    ProgressTile("Ethiopian",eth,progress,Modifier.weight(1f))
-   }
-  }
- }
+    val day=data.days.firstOrNull{it.date==date}?:data.days.firstOrNull()
+    LazyColumn(Modifier.fillMaxSize().padding(horizontal=18.dp),verticalArrangement=Arrangement.spacedBy(12.dp),contentPadding=PaddingValues(bottom=20.dp)){
+        item{Text("YOUR YEAR, IN MOTION",color=Muted,fontSize=10.sp,letterSpacing=2.sp);Text(day?.date?:"2027",color=Color.White,fontSize=29.sp,fontWeight=FontWeight.Bold);Text("DAY "+(day?.day?:"001")+" · "+day?.weekday.orEmpty()+" · "+day?.month.orEmpty(),color=Accent,fontSize=12.sp,fontWeight=FontWeight.SemiBold)}
+        item{Card(colors=CardDefaults.cardColors(containerColor=Panel),shape=RoundedCornerShape(20.dp)){Column(Modifier.padding(17.dp)){Text("MONTHLY ENGLISH MISSION",color=Muted,fontSize=10.sp,letterSpacing=1.5.sp);Text(day?.mission?:"Break the Silence",color=Color.White,fontSize=21.sp,fontWeight=FontWeight.Bold);Text("Two transformations. One year. Real evidence.",color=Muted,fontSize=12.sp)}}}
+        item{BriefCard("INTERNATIONAL TIKTOK · "+day?.day.orEmpty(),day?.challenge.orEmpty(),day?.hook.orEmpty(),Accent){data.items.firstOrNull{it.channel=="International TikTok"&&it.date==date}?.let(open)}}
+        item{BriefCard("YOUTUBE MASTER STORY",day?.youtubeTitle.orEmpty(),day?.youtubeAction.orEmpty(),Cyan){data.items.firstOrNull{it.channel=="YouTube"&&it.date==date}?.let(open)}}
+        item{BriefCard("ETHIOPIAN TIKTOK",day?.ethiopianTopic?.takeIf{it.isNotBlank()}?:"No scheduled post today",day?.ethiopianAction.orEmpty(),Good){data.items.firstOrNull{it.channel=="Ethiopian TikTok"&&it.date==date}?.let(open)}}
+        item{BriefCard("FITNESS / MEMORY BANK","Capture real life, not extra workouts",day?.fitness.orEmpty(),Muted){}}
+        item{Text("CHANNEL PROGRESS",color=Muted,fontSize=10.sp,letterSpacing=2.sp);Row(horizontalArrangement=Arrangement.spacedBy(8.dp)){ProgressTile("YouTube",data.items.filter{it.channel=="YouTube"},progress,Modifier.weight(1f));ProgressTile("International",data.items.filter{it.channel=="International TikTok"},progress,Modifier.weight(1f));ProgressTile("Ethiopian",data.items.filter{it.channel=="Ethiopian TikTok"},progress,Modifier.weight(1f))}}
+    }
 }
-
 @Composable
 private fun BriefCard(label:String,title:String,detail:String,color:Color,click:()->Unit){
- Card(Modifier.fillMaxWidth().clickable{click()},colors=CardDefaults.cardColors(containerColor=Panel),shape=RoundedCornerShape(17.dp)){
-  Column(Modifier.padding(15.dp)){
-   Text(label,color=color,fontSize=9.sp,letterSpacing=1.2.sp,fontWeight=FontWeight.Bold)
-   Spacer(Modifier.height(6.dp));Text(title.ifBlank{"No content scheduled"},color=Color.White,fontSize=15.sp,fontWeight=FontWeight.SemiBold)
-   if(detail.isNotBlank()){Spacer(Modifier.height(4.dp));Text(detail,color=Muted,fontSize=11.sp,maxLines=4,overflow=TextOverflow.Ellipsis)}
-   Spacer(Modifier.height(6.dp));Text("Open details →",color=color,fontSize=11.sp,fontWeight=FontWeight.SemiBold)
-  }
- }
+    Card(Modifier.fillMaxWidth().animateContentSize().clickable{click()},colors=CardDefaults.cardColors(containerColor=Panel.copy(alpha=.96f)),shape=RoundedCornerShape(18.dp)){
+        Column(Modifier.padding(15.dp)){Text(label,color=color,fontSize=9.sp,letterSpacing=1.2.sp,fontWeight=FontWeight.Bold);Spacer(Modifier.height(6.dp));Text(title.ifBlank{"No content scheduled"},color=Color.White,fontSize=15.sp,fontWeight=FontWeight.SemiBold);if(detail.isNotBlank()){Spacer(Modifier.height(4.dp));Text(detail,color=Muted,fontSize=11.sp,maxLines=4,overflow=TextOverflow.Ellipsis)};Spacer(Modifier.height(6.dp));Text("OPEN DETAILS  →",color=color,fontSize=10.sp,fontWeight=FontWeight.Bold)}
+    }
 }
-
 @Composable
 private fun ProgressTile(label:String,items:List<ContentItem>,progress:Map<String,Progress>,modifier:Modifier){
- val done=items.count{progress[it.key]?.status=="Published"}
- val fraction=if(items.isEmpty())0f else done.toFloat()/items.size
- val animated by animateFloatAsState(fraction,label="progress")
- Card(modifier,colors=CardDefaults.cardColors(containerColor=Panel2),shape=RoundedCornerShape(13.dp)){
-  Column(Modifier.padding(9.dp)){Text(label,color=Muted,fontSize=9.sp,maxLines=1);Text(done.toString()+" / "+items.size,color=Color.White,fontSize=15.sp,fontWeight=FontWeight.Bold);LinearProgressIndicator(progress={animated},modifier=Modifier.fillMaxWidth().height(5.dp).clip(CircleShape),color=Accent,trackColor=Bg)}
- }
+    val done=items.count{progress[it.key]?.status=="Published"};val fraction=if(items.isEmpty())0f else done.toFloat()/items.size;val animated by animateFloatAsState(fraction,tween(650),label="progress")
+    Card(modifier,colors=CardDefaults.cardColors(containerColor=Panel2),shape=RoundedCornerShape(14.dp)){Column(Modifier.padding(9.dp)){Text(label,color=Muted,fontSize=9.sp,maxLines=1);Text(done.toString()+" / "+items.size,color=Color.White,fontSize=15.sp,fontWeight=FontWeight.Bold);LinearProgressIndicator(progress={animated},modifier=Modifier.fillMaxWidth().height(5.dp).clip(CircleShape),color=Accent,trackColor=Bg)}}
 }
 
 @Composable
-private fun CalendarScreen(data:AppData,selected:String,select:(String)->Unit,month:Int,change:(Int)->Unit,openDate:(String)->Unit){
- Column(Modifier.fillMaxSize().padding(horizontal=18.dp)){
-  Row(verticalAlignment=Alignment.CenterVertically){
-   Text("2027 CALENDAR",color=Muted,fontSize=10.sp,letterSpacing=2.sp,modifier=Modifier.weight(1f))
-   TextButton(onClick={change(-1)}){Text("‹",color=Accent,fontSize=22.sp)}
-   Text(Months[month],color=Color.White,fontWeight=FontWeight.Bold)
-   TextButton(onClick={change(1)}){Text("›",color=Accent,fontSize=22.sp)}
-  }
-  LazyColumn(verticalArrangement=Arrangement.spacedBy(7.dp),contentPadding=PaddingValues(bottom=20.dp)){
-   items(data.days.filter{it.month.equals(Months[month],true)}){d->
-    Card(Modifier.fillMaxWidth().clickable{select(d.date);openDate(d.date)},colors=CardDefaults.cardColors(containerColor=if(d.date==selected)Panel2 else Panel),shape=RoundedCornerShape(13.dp)){
-     Column(Modifier.padding(11.dp)){
-      Row(verticalAlignment=Alignment.CenterVertically){Text(d.date+" · Day "+d.day,color=if(d.date==selected)Accent else Muted,fontSize=10.sp,modifier=Modifier.weight(1f));Text(d.weekday,color=Muted,fontSize=10.sp)}
-      Text(d.challenge,color=Color.White,fontSize=13.sp,fontWeight=FontWeight.SemiBold)
-      Row(horizontalArrangement=Arrangement.spacedBy(5.dp)){if(d.weekday=="Friday")Tag("YOUTUBE",Cyan);if(d.weekday=="Saturday")Tag("ETHIOPIAN",Good);Tag("ENGLISH "+d.day,Accent)}
-     }
+private fun CalendarScreen(data:AppData,progress:Map<String,Progress>,ticks:Map<String,Set<String>>,selectedDate:String,onSelect:(String)->Unit,month:Int,onMonth:(Int)->Unit,toggle:(String,String)->Unit,open:(ContentItem)->Unit){
+    val day=data.days.firstOrNull{it.date==selectedDate}
+    val calendar=remember(month){Calendar.getInstance().apply{set(2027,month,1)}}
+    val count=calendar.getActualMaximum(Calendar.DAY_OF_MONTH);val offset=calendar.get(Calendar.DAY_OF_WEEK)-1
+    val cells=remember(month,count,offset){val raw=List(offset){0}+List(count){it+1};raw+List((7-raw.size%7)%7){0}}
+    Column(Modifier.fillMaxSize().padding(horizontal=15.dp)){
+        Row(verticalAlignment=Alignment.CenterVertically,modifier=Modifier.padding(bottom=4.dp)){
+            Column(Modifier.weight(1f)){Text("YOUR 2027 PLAN",color=Muted,fontSize=10.sp,letterSpacing=1.8.sp);Text("Calendar",color=Color.White,fontSize=25.sp,fontWeight=FontWeight.Bold)}
+            IconButton(onClick={onMonth(-1)}){Text("‹",color=Accent,fontSize=28.sp)}
+            Text(Months[month],color=Color.White,fontSize=14.sp,fontWeight=FontWeight.Bold)
+            IconButton(onClick={onMonth(1)}){Text("›",color=Accent,fontSize=28.sp)}
+        }
+        Row(Modifier.fillMaxWidth().padding(bottom=4.dp)){listOf("S","M","T","W","T","F","S").forEach{Text(it,color=Muted,fontSize=10.sp,fontWeight=FontWeight.Bold,modifier=Modifier.weight(1f),textAlign=TextAlign.Center)}}
+        AnimatedContent(targetState=month,label="calendar-month"){
+            Column(verticalArrangement=Arrangement.spacedBy(4.dp)){
+                cells.chunked(7).forEach{week->
+                    Row(horizontalArrangement=Arrangement.spacedBy(4.dp)){
+                        week.forEach{n->
+                            if(n==0)Box(Modifier.weight(1f).aspectRatio(1.05f))
+                            else{
+                                val date=String.format(Locale.US,"2027-%02d-%02d",month+1,n);val selected=date==selectedDate
+                                val selectedDay=data.days.firstOrNull{it.date==date};val tasks=selectedDay?.let{tasksFor(it,data)}?:emptyList();val completed=ticks[date].orEmpty().size
+                                val color by animateColorAsState(if(selected)Accent else Panel2,tween(250),label="day-color")
+                                val scale by animateFloatAsState(if(selected)1f else .96f,tween(230),label="day-scale")
+                                Column(Modifier.weight(1f).aspectRatio(1.05f).graphicsLayer{scaleX=scale;scaleY=scale}.clip(RoundedCornerShape(11.dp)).background(color).clickable{onSelect(date)}.padding(2.dp),horizontalAlignment=Alignment.CenterHorizontally,verticalArrangement=Arrangement.Center){
+                                    Text(n.toString(),color=if(selected)Bg else Color.White,fontSize=13.sp,fontWeight=if(selected)FontWeight.Bold else FontWeight.Medium)
+                                    Row(horizontalArrangement=Arrangement.spacedBy(2.dp),verticalAlignment=Alignment.CenterVertically){
+                                        if(data.items.any{it.date==date&&it.channel=="YouTube"})Box(Modifier.size(4.dp).background(if(selected)Bg else Cyan,CircleShape))
+                                        if(data.items.any{it.date==date&&it.channel=="Ethiopian TikTok"})Box(Modifier.size(4.dp).background(if(selected)Bg else Good,CircleShape))
+                                        if(tasks.isNotEmpty()&&completed>=tasks.size)Text("✓",color=if(selected)Bg else Good,fontSize=8.sp,fontWeight=FontWeight.Bold)
+                                        else if(completed>0)Text(completed.toString()+"/"+tasks.size,color=if(selected)Bg else Muted,fontSize=7.sp)
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        Row(horizontalArrangement=Arrangement.spacedBy(10.dp),verticalAlignment=Alignment.CenterVertically,modifier=Modifier.padding(top=7.dp)){LegendDot(Cyan,"YouTube");LegendDot(Good,"Ethiopian TikTok");Text("Checks save automatically",color=Muted,fontSize=9.sp)}
+        Divider(Modifier.padding(vertical=8.dp),color=Panel2)
+        if(day!=null)DailyPlanPanel(day,data,progress,ticks[selectedDate].orEmpty(),toggle,open)else Text("No plan data for this date.",color=Muted)
     }
-   }
-  }
- }
 }
-
 @Composable
-private fun Tag(text:String,color:Color){
- Text(text,color=color,fontSize=8.sp,fontWeight=FontWeight.Bold,modifier=Modifier.padding(top=5.dp).clip(RoundedCornerShape(5.dp)).background(color.copy(alpha=.13f)).padding(horizontal=6.dp,vertical=3.dp))
-}
-
+private fun LegendDot(color:Color,label:String){Row(verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(4.dp)){Box(Modifier.size(6.dp).background(color,CircleShape));Text(label,color=Muted,fontSize=9.sp)}}
 @Composable
-private fun ChannelScreen(data:AppData,progress:Map<String,Progress>,channel:String,selectChannel:(String)->Unit,open:(ContentItem)->Unit){
- Column(Modifier.fillMaxSize().padding(horizontal=18.dp)){
-  Text("YOUR PUBLISHING CHANNELS",color=Muted,fontSize=10.sp,letterSpacing=2.sp)
-  Row(horizontalArrangement=Arrangement.spacedBy(4.dp),modifier=Modifier.padding(vertical=8.dp)){
-   Channels.forEach{name->FilterChip(selected=channel==name,onClick={selectChannel(name)},label={Text(when(name){"International TikTok"->"International";"Ethiopian TikTok"->"Ethiopian";else->"YouTube"},fontSize=9.sp)})}
-  }
-  val rows=data.items.filter{it.channel==channel}
-  Text(rows.size.toString()+" planned items",color=Muted,fontSize=11.sp,modifier=Modifier.padding(bottom=6.dp))
-  LazyColumn(verticalArrangement=Arrangement.spacedBy(7.dp),contentPadding=PaddingValues(bottom=20.dp)){items(rows){item->ContentCard(item,progress[item.key]?:Progress()){open(item)}}}
- }
+private fun DailyPlanPanel(day:DayBrief,data:AppData,progress:Map<String,Progress>,checked:Set<String>,toggle:(String,String)->Unit,open:(ContentItem)->Unit){
+    val tasks=tasksFor(day,data);val done=tasks.count{checked.contains(it.id)}
+    Column(Modifier.fillMaxWidth().weight(1f,false).verticalScroll(rememberScrollState()).animateContentSize()){
+        Row(verticalAlignment=Alignment.CenterVertically){
+            Column(Modifier.weight(1f)){Text(day.date+" · DAY "+day.day,color=Accent,fontSize=10.sp,fontWeight=FontWeight.Bold,letterSpacing=1.1.sp);Text(day.challenge,color=Color.White,fontSize=17.sp,fontWeight=FontWeight.Bold)}
+            Surface(color=Panel2,shape=RoundedCornerShape(12.dp)){Text(done.toString()+"/"+tasks.size,Modifier.padding(horizontal=11.dp,vertical=7.dp),color=Good,fontSize=12.sp,fontWeight=FontWeight.Bold)}
+        }
+        if(day.hook.isNotBlank())Text(day.hook,color=Muted,fontSize=11.sp,modifier=Modifier.padding(top=4.dp))
+        Text(day.mission,color=Accent,fontSize=11.sp,fontWeight=FontWeight.SemiBold,modifier=Modifier.padding(top=6.dp))
+        val animated by animateFloatAsState(if(tasks.isEmpty())0f else done.toFloat()/tasks.size,tween(500),label="daily-progress")
+        LinearProgressIndicator(progress={animated},modifier=Modifier.fillMaxWidth().padding(top=7.dp).height(6.dp).clip(CircleShape),color=Good,trackColor=Panel2)
+        Text("TICK OFF TODAY'S PLAN",color=Muted,fontSize=10.sp,fontWeight=FontWeight.Bold,letterSpacing=1.4.sp,modifier=Modifier.padding(top=10.dp,bottom=5.dp))
+        tasks.forEach{task->DailyChecklistRow(task,checked.contains(task.id)){toggle(day.date,task.id)}}
+        Text("TODAY'S CONTENT",color=Muted,fontSize=10.sp,fontWeight=FontWeight.Bold,letterSpacing=1.4.sp,modifier=Modifier.padding(top=11.dp,bottom=5.dp))
+        data.items.filter{it.date==day.date}.forEach{item->ContentPreview(item,progress[item.key]?:Progress()){open(item)}}
+        if(day.fitness.isNotBlank()){Text("FITNESS / RECOVERY",color=Good,fontSize=10.sp,fontWeight=FontWeight.Bold,modifier=Modifier.padding(top=5.dp));Text(day.fitness,color=Muted,fontSize=11.sp,modifier=Modifier.padding(bottom=12.dp))}
+    }
 }
-
+@Composable
+private fun DailyChecklistRow(task:DailyTask,checked:Boolean,toggle:()->Unit){
+    Row(Modifier.fillMaxWidth().padding(vertical=3.dp).clip(RoundedCornerShape(13.dp)).background(if(checked)Good.copy(alpha=.09f)else Panel.copy(alpha=.88f)).clickable{toggle()}.padding(horizontal=9.dp,vertical=7.dp),verticalAlignment=Alignment.CenterVertically){
+        Checkbox(checked=checked,onCheckedChange={toggle()},colors=CheckboxDefaults.colors(checkedColor=Good,uncheckedColor=Muted,checkmarkColor=Bg),modifier=Modifier.size(34.dp))
+        Spacer(Modifier.width(8.dp));Column(Modifier.weight(1f)){Text(task.title,color=if(checked)Good else Color.White,fontSize=12.sp,fontWeight=FontWeight.SemiBold);if(task.detail.isNotBlank())Text(task.detail,color=Muted,fontSize=10.sp,maxLines=2,overflow=TextOverflow.Ellipsis)}
+        if(checked)Text("DONE",color=Good,fontSize=8.sp,fontWeight=FontWeight.Bold)
+    }
+}
+@Composable
+private fun ContentPreview(item:ContentItem,p:Progress,open:()->Unit){
+    Card(Modifier.fillMaxWidth().padding(bottom=5.dp).clickable{open()},colors=CardDefaults.cardColors(containerColor=Panel2),shape=RoundedCornerShape(12.dp)){
+        Column(Modifier.padding(10.dp)){Row(verticalAlignment=Alignment.CenterVertically){Text(item.channel.uppercase(),color=Accent,fontSize=9.sp,fontWeight=FontWeight.Bold,modifier=Modifier.weight(1f));Text(p.status.uppercase(),color=if(p.status=="Published")Good else Muted,fontSize=8.sp)};Text(item.title,color=Color.White,fontSize=12.sp,fontWeight=FontWeight.SemiBold);if(item.hook.isNotBlank())Text(item.hook,color=Muted,fontSize=10.sp,maxLines=2,overflow=TextOverflow.Ellipsis);Text("Open production details  →",color=Accent,fontSize=9.sp,modifier=Modifier.padding(top=3.dp))}
+    }
+}
+@Composable
+private fun ChannelScreen(data:AppData,progress:Map<String,Progress>,channel:String,select:(String)->Unit,open:(ContentItem)->Unit){
+    Column(Modifier.fillMaxSize().padding(horizontal=18.dp)){
+        Text("YOUR PUBLISHING CHANNELS",color=Muted,fontSize=10.sp,letterSpacing=2.sp)
+        Row(horizontalArrangement=Arrangement.spacedBy(4.dp),modifier=Modifier.padding(vertical=8.dp)){Channels.forEach{name->FilterChip(selected=channel==name,onClick={select(name)},label={Text(when(name){"International TikTok"->"International";"Ethiopian TikTok"->"Ethiopian";else->"YouTube"},fontSize=9.sp)})}}
+        val rows=data.items.filter{it.channel==channel};Text(rows.size.toString()+" planned items",color=Muted,fontSize=11.sp,modifier=Modifier.padding(bottom=6.dp))
+        LazyColumn(verticalArrangement=Arrangement.spacedBy(7.dp),contentPadding=PaddingValues(bottom=18.dp)){items(rows){item->ContentCard(item,progress[item.key]?:Progress()){open(item)}}}
+    }
+}
 @Composable
 private fun LibraryScreen(data:AppData,progress:Map<String,Progress>,query:String,setQuery:(String)->Unit,open:(ContentItem)->Unit){
- Column(Modifier.fillMaxSize().padding(horizontal=18.dp)){
-  Text("CONTENT LIBRARY",color=Muted,fontSize=10.sp,letterSpacing=2.sp)
-  OutlinedTextField(value=query,onValueChange=setQuery,modifier=Modifier.fillMaxWidth(),label={Text("Search titles, hooks and prompts")},singleLine=true)
-  val results=data.items.filter{item->query.isBlank()||listOf(item.title,item.hook,item.brief,item.production,item.channel,item.date,item.label).any{it.contains(query,true)}}
-  Text(results.size.toString()+" results",color=Muted,fontSize=11.sp,modifier=Modifier.padding(vertical=7.dp))
-  LazyColumn(verticalArrangement=Arrangement.spacedBy(7.dp),contentPadding=PaddingValues(bottom=20.dp)){items(results){item->ContentCard(item,progress[item.key]?:Progress()){open(item)}}}
- }
+    Column(Modifier.fillMaxSize().padding(horizontal=18.dp)){
+        Text("CONTENT LIBRARY",color=Muted,fontSize=10.sp,letterSpacing=2.sp)
+        OutlinedTextField(value=query,onValueChange=setQuery,modifier=Modifier.fillMaxWidth(),label={Text("Search titles, hooks and prompts")},singleLine=true)
+        val found=data.items.filter{item->query.isBlank()||listOf(item.title,item.hook,item.brief,item.production,item.channel,item.date,item.label).any{it.contains(query,true)}}
+        Text(found.size.toString()+" results",color=Muted,fontSize=11.sp,modifier=Modifier.padding(vertical=7.dp))
+        LazyColumn(verticalArrangement=Arrangement.spacedBy(7.dp),contentPadding=PaddingValues(bottom=18.dp)){items(found){item->ContentCard(item,progress[item.key]?:Progress()){open(item)}}}
+    }
 }
-
 @Composable
-private fun ContentCard(item:ContentItem,p:Progress,click:()->Unit){
- Card(Modifier.fillMaxWidth().clickable{click()},colors=CardDefaults.cardColors(containerColor=Panel),shape=RoundedCornerShape(14.dp)){
-  Column(Modifier.padding(12.dp)){
-   Row(verticalAlignment=Alignment.CenterVertically){Text(item.channel.uppercase(),color=Accent,fontSize=9.sp,letterSpacing=1.sp,modifier=Modifier.weight(1f));Tag(p.status.uppercase(),if(p.status=="Published")Good else Muted)}
-   Text(item.label,color=Muted,fontSize=10.sp)
-   Text(item.title,color=Color.White,fontSize=14.sp,fontWeight=FontWeight.SemiBold)
-   if(item.hook.isNotBlank())Text(item.hook,color=Muted,fontSize=11.sp,maxLines=2,overflow=TextOverflow.Ellipsis)
-   Text(item.date,color=Accent,fontSize=10.sp,modifier=Modifier.padding(top=4.dp))
-  }
- }
+private fun ContentCard(item:ContentItem,p:Progress,open:()->Unit){
+    Card(Modifier.fillMaxWidth().clickable{open()},colors=CardDefaults.cardColors(containerColor=Panel),shape=RoundedCornerShape(14.dp)){
+        Column(Modifier.padding(12.dp)){Row(verticalAlignment=Alignment.CenterVertically){Text(item.channel.uppercase(),color=Accent,fontSize=9.sp,letterSpacing=1.sp,modifier=Modifier.weight(1f));Text(p.status.uppercase(),color=if(p.status=="Published")Good else Muted,fontSize=8.sp)};Text(item.label,color=Muted,fontSize=10.sp);Text(item.title,color=Color.White,fontSize=14.sp,fontWeight=FontWeight.SemiBold);if(item.hook.isNotBlank())Text(item.hook,color=Muted,fontSize=11.sp,maxLines=2,overflow=TextOverflow.Ellipsis);Text(item.date,color=Accent,fontSize=10.sp,modifier=Modifier.padding(top=4.dp))}
+    }
 }
-
 @Composable
 private fun InsightsScreen(data:AppData,progress:Map<String,Progress>){
- LazyColumn(Modifier.fillMaxSize().padding(horizontal=18.dp),verticalArrangement=Arrangement.spacedBy(11.dp),contentPadding=PaddingValues(bottom=20.dp)){
-  item{Text("MEASURE WHAT ACTUALLY HAPPENED",color=Muted,fontSize=10.sp,letterSpacing=1.5.sp);Text("Your progress",color=Color.White,fontSize=25.sp,fontWeight=FontWeight.Bold);Text("Only entered values are counted. Blank metrics remain unknown.",color=Muted,fontSize=11.sp)}
-  items(Channels){channel->
-   val list=data.items.filter{it.channel==channel}
-   val published=list.count{progress[it.key]?.status=="Published"}
-   val recorded=list.count{progress[it.key]?.status in listOf("Recorded","Edited / Ready")}
-   val views=list.mapNotNull{progress[it.key]?.views?.toLongOrNull()}.sum()
-   Card(colors=CardDefaults.cardColors(containerColor=Panel),shape=RoundedCornerShape(15.dp)){
-    Column(Modifier.padding(14.dp)){Text(channel,color=Accent,fontWeight=FontWeight.Bold);Text(published.toString()+" published · "+recorded+" recorded/edited · "+list.size+" planned",color=Color.White,fontSize=12.sp);LinearProgressIndicator(progress={if(list.isEmpty())0f else published.toFloat()/list.size},modifier=Modifier.fillMaxWidth().padding(top=7.dp).height(6.dp).clip(CircleShape),color=Good,trackColor=Panel2);Text("Entered views: "+views,color=Muted,fontSize=10.sp,modifier=Modifier.padding(top=5.dp))}
-   }
-  }
- }
+    LazyColumn(Modifier.fillMaxSize().padding(horizontal=18.dp),verticalArrangement=Arrangement.spacedBy(11.dp),contentPadding=PaddingValues(bottom=20.dp)){
+        item{Text("MEASURE WHAT ACTUALLY HAPPENED",color=Muted,fontSize=10.sp,letterSpacing=1.5.sp);Text("Your progress",color=Color.White,fontSize=25.sp,fontWeight=FontWeight.Bold);Text("Only entered values are counted. Blank metrics remain unknown.",color=Muted,fontSize=11.sp)}
+        items(Channels){channel->
+            val rows=data.items.filter{it.channel==channel};val published=rows.count{progress[it.key]?.status=="Published"};val recorded=rows.count{progress[it.key]?.status in listOf("Recorded","Edited / Ready")};val views=rows.mapNotNull{progress[it.key]?.views?.toLongOrNull()}.sum();val animated by animateFloatAsState(if(rows.isEmpty())0f else published.toFloat()/rows.size,tween(700),label="insight")
+            Card(colors=CardDefaults.cardColors(containerColor=Panel),shape=RoundedCornerShape(15.dp)){Column(Modifier.padding(14.dp)){Text(channel,color=Accent,fontWeight=FontWeight.Bold);Text(published.toString()+" published · "+recorded+" recorded/edited · "+rows.size+" planned",color=Color.White,fontSize=12.sp);LinearProgressIndicator(progress={animated},modifier=Modifier.fillMaxWidth().padding(top=7.dp).height(6.dp).clip(CircleShape),color=Good,trackColor=Panel2);Text("Entered views: "+views,color=Muted,fontSize=10.sp,modifier=Modifier.padding(top=5.dp))}}
+        }
+    }
 }
-
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun ItemEditor(item:ContentItem,initial:Progress,save:(Progress)->Unit,close:()->Unit){
- var status by remember(item.key){mutableStateOf(initial.status)}
- var notes by remember(item.key){mutableStateOf(initial.notes)}
- var url by remember(item.key){mutableStateOf(initial.url)}
- var views by remember(item.key){mutableStateOf(initial.views)}
- var expanded by remember{mutableStateOf(false)}
- AlertDialog(onDismissRequest=close,
-  confirmButton={TextButton(onClick={save(Progress(status,notes,url,views))}){Text("Save",color=Accent)}},
-  dismissButton={TextButton(onClick=close){Text("Close",color=Muted)}},
-  title={Text(item.title,color=Color.White,fontWeight=FontWeight.Bold)},
-  text={
-   Column(Modifier.heightIn(max=520.dp).verticalScroll(rememberScrollState()),verticalArrangement=Arrangement.spacedBy(8.dp)){
-    Text(item.channel+" · "+item.date+" · "+item.label,color=Accent,fontSize=10.sp)
-    if(item.hook.isNotBlank())Text(item.hook,color=Muted,fontSize=12.sp)
-    if(item.brief.isNotBlank())Text(item.brief,color=Color.White,fontSize=12.sp)
-    if(item.production.isNotBlank())Text(item.production,color=Muted,fontSize=11.sp)
-    Box{OutlinedButton(onClick={expanded=true}){Text("Status: "+status)};DropdownMenu(expanded=expanded,onDismissRequest={expanded=false}){Statuses.forEach{value->DropdownMenuItem(text={Text(value)},onClick={status=value;expanded=false})}}}
-    OutlinedTextField(value=notes,onValueChange={notes=it},label={Text("Your notes")},minLines=2)
-    OutlinedTextField(value=url,onValueChange={url=it},label={Text("Published URL")},singleLine=true)
-    OutlinedTextField(value=views,onValueChange={views=it.filter{c->c.isDigit()}},label={Text("Views (optional)")},singleLine=true,keyboardOptions=KeyboardOptions(keyboardType=KeyboardType.Number))
-   }
-  },containerColor=Panel,titleContentColor=Color.White,textContentColor=Muted)
+    var status by remember(item.key){mutableStateOf(initial.status)};var notes by remember(item.key){mutableStateOf(initial.notes)};var url by remember(item.key){mutableStateOf(initial.url)};var views by remember(item.key){mutableStateOf(initial.views)};var expanded by remember{mutableStateOf(false)}
+    AlertDialog(onDismissRequest=close,confirmButton={TextButton(onClick={save(Progress(status,notes,url,views))}){Text("Save",color=Accent)}},dismissButton={TextButton(onClick=close){Text("Close",color=Muted)}},title={Text(item.title,color=Color.White,fontWeight=FontWeight.Bold)},text={
+        Column(Modifier.heightIn(max=520.dp).verticalScroll(rememberScrollState()),verticalArrangement=Arrangement.spacedBy(8.dp)){
+            Text(item.channel+" · "+item.date+" · "+item.label,color=Accent,fontSize=10.sp)
+            if(item.hook.isNotBlank())Text(item.hook,color=Muted,fontSize=12.sp)
+            if(item.brief.isNotBlank())Text(item.brief,color=Color.White,fontSize=12.sp)
+            if(item.production.isNotBlank())Text(item.production,color=Muted,fontSize=11.sp)
+            Box{OutlinedButton(onClick={expanded=true}){Text("Status: "+status)};DropdownMenu(expanded=expanded,onDismissRequest={expanded=false}){Statuses.forEach{value->DropdownMenuItem(text={Text(value)},onClick={status=value;expanded=false})}}}
+            OutlinedTextField(value=notes,onValueChange={notes=it},label={Text("Your notes")},minLines=2)
+            OutlinedTextField(value=url,onValueChange={url=it},label={Text("Published URL")},singleLine=true)
+            OutlinedTextField(value=views,onValueChange={views=it.filter{c->c.isDigit()}},label={Text("Views (optional)")},singleLine=true,keyboardOptions=KeyboardOptions(keyboardType=KeyboardType.Number))
+        }
+    },containerColor=Panel,titleContentColor=Color.White,textContentColor=Muted)
 }
