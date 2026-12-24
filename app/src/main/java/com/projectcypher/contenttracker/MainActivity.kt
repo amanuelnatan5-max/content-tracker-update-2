@@ -101,7 +101,7 @@ private data class CypherPalette(
 private val palettes=mapOf(
     "midnight" to CypherPalette(Color(0xFF080A12),Color(0xFF151A28),Color(0xFF1C2230),Color(0xFFA59BCF),Color(0xFF8DB9C1),Color(0xFFA0A8B7),Color(0xFF8FBEA6)),
     "graphite" to CypherPalette(Color(0xFF0B0E13),Color(0xFF171D26),Color(0xFF242D39),Color(0xFF9EB2D2),Color(0xFF83B5C2),Color(0xFFA9B2BF),Color(0xFF91B9A6)),
-    "aurora" to CypherPalette(Color(0xFF07110F),Color(0xFF12201D),Color(0xFF1C302A),Color(0xFFB1C69E),Color(0xFF83BBC0),Color(0xFFA6B7AE),Color(0xFFA2C99A)
+    "aurora" to CypherPalette(Color(0xFF07110F),Color(0xFF12201D),Color(0xFF1C302A),Color(0xFFB1C69E),Color(0xFF83BBC0),Color(0xFFA6B7AE),Color(0xFFA2C99A))
 )
 private var activePalette by mutableStateOf(palettes.getValue("midnight"))
 private val Bg get()=activePalette.background
