@@ -827,37 +827,105 @@ private fun ProgressTile(label:String,items:List<ContentItem>,progress:Map<Strin
 }
 
 @Composable
-private fun CalendarScreen(data:AppData,progress:Map<String,Progress>,ticks:Map<String,Set<String>>,selectedDate:String,onSelect:(String)->Unit,month:Int,onMonth:(Int)->Unit,toggle:(String,String)->Unit,open:(ContentItem)->Unit){
-    val day=data.days.firstOrNull{it.date==selectedDate}
-    val calendar=remember(month){Calendar.getInstance().apply{set(2027,month,1)}}
-    val count=calendar.getActualMaximum(Calendar.DAY_OF_MONTH);val offset=calendar.get(Calendar.DAY_OF_WEEK)-1
-    val cells=remember(month,count,offset){val raw=List(offset){0}+List(count){it+1};raw+List((7-raw.size%7)%7){0}}
-    Column(Modifier.fillMaxSize().padding(horizontal=15.dp)){
-        Row(verticalAlignment=Alignment.CenterVertically,modifier=Modifier.padding(bottom=4.dp)){
-            Column(Modifier.weight(1f)){Text("2027 plan",color=Muted,fontSize=12.sp);Text("Calendar",color=Color.White,fontSize=25.sp,fontWeight=FontWeight.SemiBold)}
-            IconButton(onClick={onMonth(-1)}){Text("‹",color=Accent,fontSize=28.sp)}
-            Text(Months[month],color=Color.White,fontSize=14.sp,fontWeight=FontWeight.Bold)
-            IconButton(onClick={onMonth(1)}){Text("›",color=Accent,fontSize=28.sp)}
+private fun CalendarScreen(
+    data:AppData,
+    progress:Map<String,Progress>,
+    ticks:Map<String,Set<String>>,
+    selectedDate:String?,
+    onSelect:(String)->Unit,
+    onBack:()->Unit,
+    month:Int,
+    onMonth:(Int)->Unit,
+    weekStart:String,
+    toggle:(String,String)->Unit,
+    openContent:(ContentItem)->Unit
+){
+    AnimatedContent(
+        targetState=selectedDate,
+        transitionSpec={
+            if(targetState==null){
+                fadeIn(tween(260))+slideInHorizontally(tween(260)){ -it/12 } togetherWith fadeOut(tween(170))
+            }else{
+                fadeIn(tween(300))+slideInHorizontally(tween(300)){ it/10 } togetherWith fadeOut(tween(170))
+            }
+        },
+        label="calendar-to-day"
+    ){date->
+        if(date==null){
+            MonthCalendarView(data,ticks,month,weekStart,onMonth,onSelect)
+        }else{
+            val day=data.days.firstOrNull{it.date==date}
+            if(day==null){
+                Column(Modifier.fillMaxSize().padding(22.dp)){
+                    TextButton(onClick=onBack){Icon(Icons.Default.ArrowBack,null);Text("Calendar")}
+                    Text("No plan was found for this date.",color=Muted,fontSize=16.sp)
+                }
+            }else{
+                DayDetailView(day,data,progress,ticks[date].orEmpty(),onBack,toggle,openContent)
+            }
         }
-        Row(Modifier.fillMaxWidth().padding(bottom=4.dp)){listOf("S","M","T","W","T","F","S").forEach{Text(it,color=Muted,fontSize=10.sp,fontWeight=FontWeight.Bold,modifier=Modifier.weight(1f),textAlign=TextAlign.Center)}}
-        AnimatedContent(targetState=month,label="calendar-month"){
-            Column(verticalArrangement=Arrangement.spacedBy(4.dp)){
+    }
+}
+
+@Composable
+private fun MonthCalendarView(
+    data:AppData,
+    ticks:Map<String,Set<String>>,
+    month:Int,
+    weekStart:String,
+    onMonth:(Int)->Unit,
+    onSelect:(String)->Unit
+){
+    val firstDay=if(weekStart=="sunday")Calendar.SUNDAY else Calendar.MONDAY
+    val calendar=remember(month){Calendar.getInstance().apply{clear();set(2027,month,1)}}
+    val count=calendar.getActualMaximum(Calendar.DAY_OF_MONTH)
+    val offset=(calendar.get(Calendar.DAY_OF_WEEK)-firstDay+7)%7
+    val cells=remember(month,count,offset){val raw=List(offset){0}+List(count){it+1};raw+List((7-raw.size%7)%7){0}}
+    val labels=if(weekStart=="sunday")listOf("S","M","T","W","T","F","S") else listOf("M","T","W","T","F","S","S")
+
+    Column(Modifier.fillMaxSize().padding(horizontal=18.dp,vertical=12.dp)){
+        Row(verticalAlignment=Alignment.CenterVertically,modifier=Modifier.padding(bottom=17.dp)){
+            Column(Modifier.weight(1f)){
+                Text("PROJECT CYPHER  /  2027",color=Muted,fontSize=11.sp,letterSpacing=1.6.sp,fontWeight=FontWeight.SemiBold)
+                Text("Calendar",color=Color.White,fontSize=32.sp,fontWeight=FontWeight.Bold)
+            }
+            IconButton(onClick={onMonth(-1)}){Text("‹",color=Accent,fontSize=32.sp)}
+            Text(Months[month],color=Color.White,fontSize=16.sp,fontWeight=FontWeight.SemiBold)
+            IconButton(onClick={onMonth(1)}){Text("›",color=Accent,fontSize=32.sp)}
+        }
+        Row(Modifier.fillMaxWidth().padding(bottom=9.dp)){
+            labels.forEach{label->
+                Text(label,color=Muted,fontSize=12.sp,fontWeight=FontWeight.SemiBold,modifier=Modifier.weight(1f),textAlign=TextAlign.Center)
+            }
+        }
+        AnimatedContent(targetState=month,label="month-grid"){
+            Column(verticalArrangement=Arrangement.spacedBy(8.dp)){
                 cells.chunked(7).forEach{week->
-                    Row(horizontalArrangement=Arrangement.spacedBy(4.dp)){
-                        week.forEach{n->
-                            if(n==0)Box(Modifier.weight(1f).aspectRatio(1.05f))
-                            else{
-                                val date=String.format(Locale.US,"2027-%02d-%02d",month+1,n);val selected=date==selectedDate
-                                val selectedDay=data.days.firstOrNull{it.date==date};val tasks=selectedDay?.let{tasksFor(it,data)}?:emptyList();val completed=ticks[date].orEmpty().size
-                                val color by animateColorAsState(if(selected)Accent else Panel2,animationSpec=tween(320),label="day-color")
-                                val scale by animateFloatAsState(if(selected && LocalMotionEnabled.current)1.045f else 1f,animationSpec=spring(dampingRatio=Spring.DampingRatioMediumBouncy,stiffness=Spring.StiffnessLow),label="selected-day-scale")
-                                Column(Modifier.weight(1f).aspectRatio(1.05f).graphicsLayer{scaleX=scale;scaleY=scale}.clip(RoundedCornerShape(11.dp)).background(color).clickable{onSelect(date)}.padding(2.dp),horizontalAlignment=Alignment.CenterHorizontally,verticalArrangement=Arrangement.Center){
-                                    Text(n.toString(),color=if(selected)Bg else Color.White,fontSize=15.sp,fontWeight=if(selected)FontWeight.Bold else FontWeight.Medium)
-                                    Row(horizontalArrangement=Arrangement.spacedBy(2.dp),verticalAlignment=Alignment.CenterVertically){
-                                        if(data.items.any{it.date==date&&it.channel=="YouTube"})Box(Modifier.size(4.dp).background(if(selected)Bg else Cyan,CircleShape))
-                                        if(data.items.any{it.date==date&&it.channel=="Ethiopian TikTok"})Box(Modifier.size(4.dp).background(if(selected)Bg else Good,CircleShape))
-                                        if(tasks.isNotEmpty()&&completed>=tasks.size)Text("✓",color=if(selected)Bg else Good,fontSize=8.sp,fontWeight=FontWeight.Bold)
-                                        else if(completed>0)Text(completed.toString()+"/"+tasks.size,color=if(selected)Bg else Muted,fontSize=9.sp)
+                    Row(horizontalArrangement=Arrangement.spacedBy(7.dp)){
+                        week.forEach{number->
+                            if(number==0){
+                                Box(Modifier.weight(1f).aspectRatio(1f))
+                            }else{
+                                val date=String.format(Locale.US,"2027-%02d-%02d",month+1,number)
+                                val completed=ticks[date].orEmpty().isNotEmpty()
+                                val hasPlan=data.days.any{it.date==date}
+                                Surface(
+                                    modifier=Modifier.weight(1f).aspectRatio(1f).clickable(enabled=hasPlan){onSelect(date)},
+                                    shape=RoundedCornerShape(17.dp),
+                                    color=if(completed)Accent.copy(alpha=.16f) else Panel,
+                                    border=if(completed)androidx.compose.foundation.BorderStroke(1.dp,Accent.copy(alpha=.45f))
+                                        else androidx.compose.foundation.BorderStroke(1.dp,Color.White.copy(alpha=.035f))
+                                ){
+                                    Box(contentAlignment=Alignment.Center){
+                                        if(hasPlan){
+                                            Column(horizontalAlignment=Alignment.CenterHorizontally,verticalArrangement=Arrangement.Center){
+                                                Text(number.toString(),color=Color.White,fontSize=17.sp,fontWeight=FontWeight.Medium)
+                                                if(completed){
+                                                    Spacer(Modifier.height(4.dp))
+                                                    Box(Modifier.size(5.dp).clip(CircleShape).background(Good))
+                                                }
+                                            }
+                                        }
                                     }
                                 }
                             }
@@ -866,51 +934,165 @@ private fun CalendarScreen(data:AppData,progress:Map<String,Progress>,ticks:Map<
                 }
             }
         }
-        Row(horizontalArrangement=Arrangement.spacedBy(10.dp),verticalAlignment=Alignment.CenterVertically,modifier=Modifier.padding(top=7.dp)){LegendDot(Cyan,"YouTube");LegendDot(Good,"Ethiopian TikTok");Text("Checks save automatically",color=Muted,fontSize=11.sp)}
-        Divider(Modifier.padding(vertical=8.dp),color=Panel2)
-        if(day!=null)DailyPlanPanel(Modifier.weight(1f).fillMaxWidth(),day,data,progress,ticks[selectedDate].orEmpty(),toggle,open)else Text("No plan data for this date.",color=Muted)
+        Spacer(Modifier.weight(1f))
+        Text("Select a date to open its plan.",color=Muted,fontSize=13.sp,modifier=Modifier.align(Alignment.CenterHorizontally).padding(bottom=12.dp))
     }
 }
+
 @Composable
-private fun LegendDot(color:Color,label:String){Row(verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(4.dp)){Box(Modifier.size(6.dp).background(color,CircleShape));Text(label,color=Muted,fontSize=9.sp)}}
-@Composable
-private fun DailyPlanPanel(modifier:Modifier,day:DayBrief,data:AppData,progress:Map<String,Progress>,checked:Set<String>,toggle:(String,String)->Unit,open:(ContentItem)->Unit){
-    val tasks=tasksFor(day,data);val done=tasks.count{checked.contains(it.id)}
-    Column(modifier.verticalScroll(rememberScrollState()).animateContentSize()){
-        Row(verticalAlignment=Alignment.CenterVertically){
-            Column(Modifier.weight(1f)){Text(day.date+" · Day "+day.day,color=Muted,fontSize=11.sp,fontWeight=FontWeight.Medium);Text(day.challenge,color=Color.White,fontSize=17.sp,fontWeight=FontWeight.Bold)}
-            Surface(color=Panel2,shape=RoundedCornerShape(12.dp)){Text(done.toString()+"/"+tasks.size,Modifier.padding(horizontal=11.dp,vertical=7.dp),color=Good,fontSize=12.sp,fontWeight=FontWeight.Bold)}
-        }
-        if(day.hook.isNotBlank())Text(day.hook,color=Muted,fontSize=11.sp,modifier=Modifier.padding(top=4.dp))
-        
-        val animated by animateFloatAsState(if(tasks.isEmpty())0f else done.toFloat()/tasks.size,tween(500),label="daily-progress")
-        LinearProgressIndicator(progress={animated},modifier=Modifier.fillMaxWidth().padding(top=7.dp).height(6.dp).clip(CircleShape),color=Good,trackColor=Panel2)
-        if(tasks.isNotEmpty() && done==tasks.size){
-            Surface(color=Good.copy(alpha=.13f),shape=RoundedCornerShape(14.dp),modifier=Modifier.fillMaxWidth().padding(top=10.dp)){
-                Text("Day complete · nicely done",color=Good,fontSize=15.sp,fontWeight=FontWeight.SemiBold,modifier=Modifier.padding(13.dp))
+private fun DayDetailView(
+    day:DayBrief,
+    data:AppData,
+    progress:Map<String,Progress>,
+    checked:Set<String>,
+    onBack:()->Unit,
+    toggle:(String,String)->Unit,
+    openContent:(ContentItem)->Unit
+){
+    val tasks=tasksFor(day,data)
+    val complete=tasks.count{checked.contains(it.id)}
+    val animated by animateFloatAsState(
+        targetValue=if(tasks.isEmpty())0f else complete.toFloat()/tasks.size,
+        animationSpec=tween(650),
+        label="selected-day-progress"
+    )
+    LazyColumn(
+        Modifier.fillMaxSize().padding(horizontal=18.dp),
+        verticalArrangement=Arrangement.spacedBy(10.dp),
+        contentPadding=PaddingValues(bottom=26.dp)
+    ){
+        item{
+            Row(verticalAlignment=Alignment.CenterVertically){
+                IconButton(onClick=onBack){Icon(Icons.Default.ArrowBack,contentDescription="Back to calendar",tint=Accent)}
+                Column(Modifier.weight(1f)){
+                    Text(day.date,color=Muted,fontSize=12.sp,fontWeight=FontWeight.Medium)
+                    Text("Day \${day.day} · \${day.weekday}",color=Color.White,fontSize=20.sp,fontWeight=FontWeight.Bold)
+                }
+                Surface(color=Panel2,shape=RoundedCornerShape(12.dp)){
+                    Text("$complete/\${tasks.size}",color=Good,fontSize=14.sp,fontWeight=FontWeight.Bold,modifier=Modifier.padding(horizontal=13.dp,vertical=9.dp))
+                }
             }
         }
-        Text("Tasks for this day",color=Muted,fontSize=15.sp,fontWeight=FontWeight.SemiBold,modifier=Modifier.padding(top=12.dp,bottom=6.dp))
-        tasks.forEach{task->DailyChecklistRow(task,checked.contains(task.id)){toggle(day.date,task.id)}}
-        Text("Scheduled content",color=Muted,fontSize=12.sp,fontWeight=FontWeight.SemiBold,modifier=Modifier.padding(top=13.dp,bottom=6.dp))
-        data.items.filter{it.date==day.date}.forEach{item->ContentPreview(item,progress[item.key]?:Progress()){open(item)}}
-        if(day.fitness.isNotBlank()){Text("Fitness & recovery",color=Muted,fontSize=11.sp,fontWeight=FontWeight.SemiBold,modifier=Modifier.padding(top=7.dp));Text(day.fitness,color=Muted,fontSize=11.sp,lineHeight=16.sp,modifier=Modifier.padding(bottom=12.dp))}
+        item{
+            Card(
+                modifier=Modifier.fillMaxWidth(),
+                shape=RoundedCornerShape(24.dp),
+                colors=CardDefaults.cardColors(containerColor=Panel)
+            ){
+                Column(Modifier.padding(18.dp)){
+                    Text(day.challenge,color=Color.White,fontSize=21.sp,fontWeight=FontWeight.SemiBold,lineHeight=28.sp)
+                    if(day.hook.isNotBlank()){
+                        Spacer(Modifier.height(7.dp))
+                        Text(day.hook,color=Muted,fontSize=13.sp,lineHeight=19.sp)
+                    }
+                    if(day.mission.isNotBlank()){
+                        Spacer(Modifier.height(8.dp))
+                        Text(day.mission,color=Accent,fontSize=13.sp,fontWeight=FontWeight.Medium)
+                    }
+                    Spacer(Modifier.height(15.dp))
+                    LinearProgressIndicator(
+                        progress={animated},
+                        modifier=Modifier.fillMaxWidth().height(7.dp).clip(CircleShape),
+                        color=Good,
+                        trackColor=Panel2
+                    )
+                    Spacer(Modifier.height(7.dp))
+                    Text(
+                        if(complete==tasks.size && tasks.isNotEmpty())"Everything for this day is checked off."
+                        else "Mark each task when it is complete.",
+                        color=Muted,fontSize=12.sp
+                    )
+                }
+            }
+        }
+        item{Text("Today's tasks",color=Color.White,fontSize=19.sp,fontWeight=FontWeight.SemiBold,modifier=Modifier.padding(top=6.dp))}
+        items(tasks,key={day.date+":"+it.id}){task->
+            DailyTaskInstructionCard(task,checked.contains(task.id)){toggle(day.date,task.id)}
+        }
+        val content=data.items.filter{it.date==day.date}
+        if(content.isNotEmpty()){
+            item{Text("Content briefs",color=Color.White,fontSize=19.sp,fontWeight=FontWeight.SemiBold,modifier=Modifier.padding(top=8.dp))}
+            items(content,key={it.key}){item->
+                ContentPreview(item,progress[item.key]?:Progress()){openContent(item)}
+            }
+        }
     }
 }
+
 @Composable
-private fun DailyChecklistRow(task:DailyTask,checked:Boolean,toggle:()->Unit){
-    Row(Modifier.fillMaxWidth().padding(vertical=3.dp).clip(RoundedCornerShape(13.dp)).background(if(checked)Good.copy(alpha=.09f)else Panel.copy(alpha=.88f)).clickable{toggle()}.padding(horizontal=11.dp,vertical=10.dp),verticalAlignment=Alignment.CenterVertically){
-        Checkbox(checked=checked,onCheckedChange={toggle()},colors=CheckboxDefaults.colors(checkedColor=Good,uncheckedColor=Muted,checkmarkColor=Bg),modifier=Modifier.size(34.dp))
-        Spacer(Modifier.width(8.dp));Column(Modifier.weight(1f)){Text(task.title,color=if(checked)Good else Color.White,fontSize=15.sp,fontWeight=FontWeight.Medium);if(task.detail.isNotBlank())Text(task.detail,color=Muted,fontSize=12.sp,maxLines=2,overflow=TextOverflow.Ellipsis)}
-        
+private fun DailyTaskInstructionCard(task:DailyTask,checked:Boolean,onToggle:()->Unit){
+    val haptic=LocalHapticFeedback.current
+    val hapticsEnabled=LocalHapticsEnabled.current
+    Card(
+        modifier=Modifier.fillMaxWidth().animateContentSize(),
+        colors=CardDefaults.cardColors(containerColor=if(checked)Panel2 else Panel),
+        shape=RoundedCornerShape(20.dp),
+        border=androidx.compose.foundation.BorderStroke(
+            1.dp,
+            if(checked)Good.copy(alpha=.35f) else Color.White.copy(alpha=.045f)
+        )
+    ){
+        Column(Modifier.padding(16.dp)){
+            Row(verticalAlignment=Alignment.CenterVertically){
+                Checkbox(
+                    checked=checked,
+                    onCheckedChange={
+                        if(hapticsEnabled)haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                        onToggle()
+                    },
+                    colors=CheckboxDefaults.colors(checkedColor=Good,uncheckedColor=Muted,checkmarkColor=Bg)
+                )
+                Spacer(Modifier.width(7.dp))
+                Text(task.title,color=if(checked)Good else Color.White,fontSize=16.sp,fontWeight=FontWeight.SemiBold,modifier=Modifier.weight(1f))
+                if(checked)Icon(Icons.Default.CheckCircle,contentDescription="Completed",tint=Good)
+            }
+            Spacer(Modifier.height(8.dp))
+            InstructionSection("ASSIGNED TASK",task.original)
+            Spacer(Modifier.height(10.dp))
+            InstructionSection("WHAT TO DO",task.what)
+            Spacer(Modifier.height(10.dp))
+            InstructionSection("HOW TO DO IT",task.how)
+            Spacer(Modifier.height(10.dp))
+            Surface(color=Good.copy(alpha=.09f),shape=RoundedCornerShape(13.dp)){
+                Column(Modifier.fillMaxWidth().padding(12.dp)){
+                    Text("EXPECTED RESULT",color=Good,fontSize=11.sp,fontWeight=FontWeight.Bold,letterSpacing=.8.sp)
+                    Spacer(Modifier.height(4.dp))
+                    Text(task.result,color=Color.White,fontSize=13.sp,lineHeight=19.sp)
+                }
+            }
+        }
     }
 }
+
+@Composable
+private fun InstructionSection(label:String,body:String){
+    Column{
+        Text(label,color=Muted,fontSize=11.sp,fontWeight=FontWeight.Bold,letterSpacing=.8.sp)
+        Spacer(Modifier.height(4.dp))
+        Text(body,color=Color.White.copy(alpha=.92f),fontSize=14.sp,lineHeight=20.sp)
+    }
+}
+
 @Composable
 private fun ContentPreview(item:ContentItem,p:Progress,open:()->Unit){
-    Card(Modifier.fillMaxWidth().padding(bottom=5.dp).clickable{open()},colors=CardDefaults.cardColors(containerColor=Panel2),shape=RoundedCornerShape(12.dp)){
-        Column(Modifier.padding(10.dp)){Row(verticalAlignment=Alignment.CenterVertically){Text(item.channel,color=Muted,fontSize=10.sp,fontWeight=FontWeight.Medium,modifier=Modifier.weight(1f));Text(p.status,color=if(p.status=="Published")Good else Muted,fontSize=9.sp)};Text(item.title,color=Color.White,fontSize=12.sp,fontWeight=FontWeight.SemiBold);if(item.hook.isNotBlank())Text(item.hook,color=Muted,fontSize=10.sp,maxLines=2,overflow=TextOverflow.Ellipsis);Text("View details  →",color=Muted,fontSize=10.sp,modifier=Modifier.padding(top=5.dp))}
+    Card(
+        Modifier.fillMaxWidth().clickable{open()},
+        colors=CardDefaults.cardColors(containerColor=Panel2),
+        shape=RoundedCornerShape(16.dp)
+    ){
+        Column(Modifier.padding(14.dp)){
+            Row(verticalAlignment=Alignment.CenterVertically){
+                Text(item.channel,color=Accent,fontSize=12.sp,fontWeight=FontWeight.SemiBold,modifier=Modifier.weight(1f))
+                Text(p.status,color=if(p.status=="Published")Good else Muted,fontSize=11.sp)
+            }
+            Spacer(Modifier.height(5.dp))
+            Text(item.title,color=Color.White,fontSize=15.sp,fontWeight=FontWeight.SemiBold)
+            if(item.hook.isNotBlank())Text(item.hook,color=Muted,fontSize=12.sp,lineHeight=17.sp,maxLines=2,overflow=TextOverflow.Ellipsis)
+            Text("Open full brief  →",color=Accent,fontSize=12.sp,modifier=Modifier.padding(top=7.dp))
+        }
     }
 }
+
 @Composable
 private fun ChannelScreen(data:AppData,progress:Map<String,Progress>,channel:String,select:(String)->Unit,open:(ContentItem)->Unit){
     Column(Modifier.fillMaxSize().padding(horizontal=18.dp)){
