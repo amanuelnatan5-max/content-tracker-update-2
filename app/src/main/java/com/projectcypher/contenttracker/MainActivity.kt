@@ -46,6 +46,7 @@ import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.unit.Density
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.ui.input.pointer.pointerInput
@@ -445,7 +446,7 @@ private fun ProjectWorkspace(
 
     MaterialTheme(typography=typographyFor(fontStyle)){
         CompositionLocalProvider(
-            LocalDensity provides systemDensity.copy(fontScale=systemDensity.fontScale*fontScale),
+            LocalDensity provides Density(systemDensity.density, systemDensity.fontScale * fontScale),
             LocalMotionEnabled provides motionEnabled
         ){
             Scaffold(
