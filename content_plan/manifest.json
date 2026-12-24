@@ -1,0 +1,20 @@
+{
+  "youtube_rows": 53,
+  "ethiopian_tiktok_rows": 52,
+  "international_tiktok_rows": 365,
+  "integrated_master_rows": 365,
+  "youtube_dates": [
+    "2027-01-01",
+    "2027-12-31"
+  ],
+  "ethiopian_tiktok_dates": [
+    "2027-01-02",
+    "2027-12-25"
+  ],
+  "international_tiktok_dates": [
+    "2027-01-01",
+    "2027-12-31"
+  ],
+  "planning_language": "English",
+  "ethiopian_tiktok_intended_spoken_language": "Amharic"
+}
