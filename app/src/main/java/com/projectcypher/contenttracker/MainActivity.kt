@@ -49,6 +49,7 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.CalendarMonth
+import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Fingerprint
 import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.filled.Insights
@@ -1123,11 +1124,46 @@ private fun SettingsScreen(
     fontScale:Float,
     fontStyle:String,
     motionEnabled:Boolean,
+    hapticsEnabled:Boolean,
+    themeStyle:String,
+    weekStart:String,
+    reminderEnabled:Boolean,
+    reminderHour:Int,
+    reminderMinute:Int,
+    lockOnBackground:Boolean,
+    hidePreviews:Boolean,
+    backupMessage:String,
     onFontScale:(Float)->Unit,
     onFontStyle:(String)->Unit,
     onMotion:(Boolean)->Unit,
-    onLock:()->Unit
+    onHaptics:(Boolean)->Unit,
+    onTheme:(String)->Unit,
+    onWeekStart:(String)->Unit,
+    onReminderEnabled:(Boolean)->Unit,
+    onReminderTime:(Int,Int)->Unit,
+    onLockOnBackground:(Boolean)->Unit,
+    onHidePreviews:(Boolean)->Unit,
+    onLock:()->Unit,
+    onChangePattern:()->Unit,
+    onExport:()->Unit,
+    onImport:()->Unit,
+    onResetProgress:()->Unit
 ){
+    val context=LocalContext.current
+    var showResetDialog by remember{mutableStateOf(false)}
+    var showPatternDialog by remember{mutableStateOf(false)}
+    var reminderPermissionMessage by remember{mutableStateOf("")}
+    val permissionLauncher=rememberLauncherForActivityResult(
+        ActivityResultContracts.RequestPermission()
+    ){granted->
+        if(granted){
+            onReminderEnabled(true)
+            reminderPermissionMessage=""
+        }else{
+            onReminderEnabled(false)
+            reminderPermissionMessage="Notifications are disabled. Allow them in Android app settings to use reminders."
+        }
+    }
     val fontChoices=listOf(
         "system" to "Phone default",
         "sans" to "Sans",
@@ -1135,104 +1171,267 @@ private fun SettingsScreen(
         "mono" to "Mono",
         "cursive" to "Cursive"
     )
+    val themeChoices=listOf(
+        "midnight" to "Midnight",
+        "graphite" to "Graphite",
+        "aurora" to "Aurora"
+    )
     LazyColumn(
         Modifier.fillMaxSize().padding(horizontal=18.dp),
-        verticalArrangement=Arrangement.spacedBy(14.dp),
-        contentPadding=PaddingValues(bottom=24.dp)
+        verticalArrangement=Arrangement.spacedBy(13.dp),
+        contentPadding=PaddingValues(bottom=28.dp)
     ){
         item{
-            Text("Personalize your workspace",color=Muted,fontSize=14.sp)
-            Text("Settings",color=Color.White,fontSize=30.sp,fontWeight=FontWeight.Bold)
+            Text("Make the workspace yours",color=Muted,fontSize=14.sp)
+            Text("Settings",color=Color.White,fontSize=32.sp,fontWeight=FontWeight.Bold)
+            Text("Personalize how Project Cypher looks, behaves and protects your work.",color=Muted,fontSize=13.sp,lineHeight=19.sp)
         }
         item{
-            Card(colors=CardDefaults.cardColors(containerColor=Panel),shape=RoundedCornerShape(22.dp)){
-                Column(Modifier.fillMaxWidth().padding(18.dp)){
-                    Row(verticalAlignment=Alignment.CenterVertically){
-                        Column(Modifier.weight(1f)){
-                            Text("Text size",color=Color.White,fontSize=19.sp,fontWeight=FontWeight.SemiBold)
-                            Text("Change the size of text throughout the app.",color=Muted,fontSize=13.sp,lineHeight=18.sp)
-                        }
-                        Text(String.format(Locale.US,"%.0f%%",fontScale*100f),color=Accent,fontSize=17.sp,fontWeight=FontWeight.Bold)
+            SettingsCard("Appearance","Theme, colors and typography",Icons.Default.Palette){
+                Text("Color theme",color=Color.White,fontSize=15.sp,fontWeight=FontWeight.SemiBold)
+                Spacer(Modifier.height(8.dp))
+                Row(horizontalArrangement=Arrangement.spacedBy(7.dp)){
+                    themeChoices.forEach{(id,label)->
+                        FilterChip(
+                            selected=themeStyle==id,
+                            onClick={onTheme(id)},
+                            label={Text(label,fontSize=12.sp)}
+                        )
                     }
-                    Slider(
-                        value=fontScale,
-                        onValueChange=onFontScale,
-                        valueRange=.9f..1.6f,
-                        steps=6,
-                        colors=SliderDefaults.colors(thumbColor=Accent,activeTrackColor=Accent,inactiveTrackColor=Panel2)
-                    )
-                    Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.SpaceBetween){
-                        Text("Smaller",color=Muted,fontSize=12.sp)
-                        Text("Larger",color=Muted,fontSize=12.sp)
+                }
+                Divider(Modifier.padding(vertical=12.dp),color=Panel2)
+                Row(verticalAlignment=Alignment.CenterVertically){
+                    Column(Modifier.weight(1f)){
+                        Text("Text size",color=Color.White,fontSize=17.sp,fontWeight=FontWeight.SemiBold)
+                        Text("Applies throughout the app.",color=Muted,fontSize=12.sp)
                     }
-                    Spacer(Modifier.height(10.dp))
-                    Surface(color=Panel2,shape=RoundedCornerShape(14.dp)){
-                        Column(Modifier.fillMaxWidth().padding(14.dp)){
-                            Text("Aa  Your text preview",color=Color.White,fontSize=20.sp,fontWeight=FontWeight.SemiBold)
-                            Text("Project Cypher · your daily plan",color=Muted,fontSize=14.sp)
+                    Text(String.format(Locale.US,"%.0f%%",fontScale*100f),color=Accent,fontSize=17.sp,fontWeight=FontWeight.Bold)
+                }
+                Slider(
+                    value=fontScale,
+                    onValueChange=onFontScale,
+                    valueRange=.9f..1.7f,
+                    steps=7,
+                    colors=SliderDefaults.colors(thumbColor=Accent,activeTrackColor=Accent,inactiveTrackColor=Panel2)
+                )
+                Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.SpaceBetween){
+                    Text("Compact",color=Muted,fontSize=11.sp)
+                    Text("Large",color=Muted,fontSize=11.sp)
+                    Text("Extra large",color=Muted,fontSize=11.sp)
+                }
+                Surface(color=Panel2,shape=RoundedCornerShape(14.dp),modifier=Modifier.fillMaxWidth().padding(top=8.dp)){
+                    Column(Modifier.padding(13.dp)){
+                        Text("Aa  Preview text",color=Color.White,fontSize=20.sp,fontWeight=FontWeight.SemiBold)
+                        Text("Today's plan · your progress · next step",color=Muted,fontSize=14.sp)
+                    }
+                }
+                Divider(Modifier.padding(vertical=12.dp),color=Panel2)
+                Text("Font style",color=Color.White,fontSize=15.sp,fontWeight=FontWeight.SemiBold)
+                Text("Phone default follows your Samsung system font.",color=Muted,fontSize=12.sp)
+                Spacer(Modifier.height(7.dp))
+                fontChoices.chunked(3).forEach{row->
+                    Row(horizontalArrangement=Arrangement.spacedBy(6.dp),modifier=Modifier.fillMaxWidth()){
+                        row.forEach{(id,label)->
+                            FilterChip(
+                                selected=fontStyle==id,
+                                onClick={onFontStyle(id)},
+                                label={Text(label,fontSize=11.sp)},
+                                modifier=Modifier.weight(1f)
+                            )
                         }
+                        repeat(3-row.size){Spacer(Modifier.weight(1f))}
                     }
                 }
             }
         }
         item{
-            Card(colors=CardDefaults.cardColors(containerColor=Panel),shape=RoundedCornerShape(22.dp)){
-                Column(Modifier.fillMaxWidth().padding(18.dp)){
-                    Text("Font style",color=Color.White,fontSize=19.sp,fontWeight=FontWeight.SemiBold)
-                    Text("Phone default follows your Samsung font setting.",color=Muted,fontSize=13.sp)
-                    Spacer(Modifier.height(12.dp))
-                    fontChoices.chunked(3).forEach{row->
-                        Row(horizontalArrangement=Arrangement.spacedBy(7.dp),modifier=Modifier.fillMaxWidth()){
-                            row.forEach{(id,label)->
-                                FilterChip(
-                                    selected=fontStyle==id,
-                                    onClick={onFontStyle(id)},
-                                    label={Text(label,fontSize=12.sp)},
-                                    modifier=Modifier.weight(1f)
-                                )
-                            }
-                            repeat(3-row.size){Spacer(Modifier.weight(1f))}
+            SettingsCard("Experience","Calendar preferences and feedback",Icons.Default.CalendarMonth){
+                Text("Week starts on",color=Color.White,fontSize=15.sp,fontWeight=FontWeight.SemiBold)
+                Row(horizontalArrangement=Arrangement.spacedBy(8.dp),modifier=Modifier.padding(top=7.dp)){
+                    FilterChip(selected=weekStart=="monday",onClick={onWeekStart("monday")},label={Text("Monday")})
+                    FilterChip(selected=weekStart=="sunday",onClick={onWeekStart("sunday")},label={Text("Sunday")})
+                }
+                Divider(Modifier.padding(vertical=11.dp),color=Panel2)
+                SettingSwitchRow(
+                    title="Animations",
+                    description="Smooth page transitions, calendar movement and progress feedback.",
+                    checked=motionEnabled,
+                    onChecked=onMotion
+                )
+                Divider(Modifier.padding(vertical=8.dp),color=Panel2)
+                SettingSwitchRow(
+                    title="Haptic feedback",
+                    description="A light vibration when you complete a task.",
+                    checked=hapticsEnabled,
+                    onChecked=onHaptics
+                )
+            }
+        }
+        item{
+            SettingsCard("Reminders","A gentle nudge for your daily plan",Icons.Default.Notifications){
+                SettingSwitchRow(
+                    title="Daily reminder",
+                    description="Receive one notification at the time you choose.",
+                    checked=reminderEnabled,
+                    onChecked={enabled->
+                        if(enabled && Build.VERSION.SDK_INT>=33 &&
+                            ContextCompat.checkSelfPermission(context,Manifest.permission.POST_NOTIFICATIONS)!=PackageManager.PERMISSION_GRANTED
+                        ){
+                            permissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+                        }else{
+                            onReminderEnabled(enabled)
+                            reminderPermissionMessage=""
                         }
                     }
-                }
-            }
-        }
-        item{
-            Card(colors=CardDefaults.cardColors(containerColor=Panel),shape=RoundedCornerShape(22.dp)){
-                Column(Modifier.fillMaxWidth().padding(18.dp)){
-                    Row(verticalAlignment=Alignment.CenterVertically){
-                        Column(Modifier.weight(1f)){
-                            Text("Motion & animation",color=Color.White,fontSize=18.sp,fontWeight=FontWeight.SemiBold)
-                            Text("Background movement, transitions and selection effects.",color=Muted,fontSize=13.sp,lineHeight=18.sp)
-                        }
-                        Switch(checked=motionEnabled,onCheckedChange=onMotion)
+                )
+                Row(verticalAlignment=Alignment.CenterVertically,modifier=Modifier.fillMaxWidth().padding(top=8.dp)){
+                    Column(Modifier.weight(1f)){
+                        Text("Reminder time",color=Color.White,fontSize=14.sp,fontWeight=FontWeight.SemiBold)
+                        Text("Uses your phone's local time.",color=Muted,fontSize=12.sp)
+                    }
+                    OutlinedButton(onClick={
+                        TimePickerDialog(
+                            context,
+                            {_,hour,minute->onReminderTime(hour,minute)},
+                            reminderHour,
+                            reminderMinute,
+                            false
+                        ).show()
+                    }){
+                        Text(String.format(Locale.US,"%02d:%02d",reminderHour,reminderMinute),fontSize=15.sp)
                     }
                 }
-            }
-        }
-        item{
-            Card(colors=CardDefaults.cardColors(containerColor=Panel),shape=RoundedCornerShape(22.dp)){
-                Column(Modifier.fillMaxWidth().padding(18.dp)){
-                    Text("Privacy & security",color=Color.White,fontSize=19.sp,fontWeight=FontWeight.SemiBold)
-                    Spacer(Modifier.height(5.dp))
-                    Text("Fingerprint is requested automatically when supported. Your saved pattern is the fallback.",color=Muted,fontSize=13.sp,lineHeight=19.sp)
-                    Spacer(Modifier.height(12.dp))
-                    OutlinedButton(onClick=onLock,modifier=Modifier.fillMaxWidth()){
-                        Icon(Icons.Default.Lock,contentDescription=null)
-                        Spacer(Modifier.width(8.dp))
-                        Text("Lock app now",fontSize=14.sp)
-                    }
+                if(reminderPermissionMessage.isNotBlank()){
+                    Text(reminderPermissionMessage,color=Muted,fontSize=12.sp,modifier=Modifier.padding(top=7.dp))
                 }
             }
         }
         item{
-            Text("Project Cypher · 2027 content workspace",color=Muted,fontSize=12.sp,modifier=Modifier.padding(horizontal=3.dp))
+            SettingsCard("Privacy & security","Control how your workspace is protected",Icons.Default.Lock){
+                Text("Fingerprint is requested automatically when supported. Your saved pattern is the fallback.",color=Muted,fontSize=13.sp,lineHeight=19.sp)
+                Divider(Modifier.padding(vertical=10.dp),color=Panel2)
+                SettingSwitchRow(
+                    title="Lock when leaving the app",
+                    description="Require fingerprint or your backup pattern after you leave Project Cypher.",
+                    checked=lockOnBackground,
+                    onChecked=onLockOnBackground
+                )
+                Divider(Modifier.padding(vertical=8.dp),color=Panel2)
+                SettingSwitchRow(
+                    title="Hide app previews and screenshots",
+                    description="Prevents screenshots and hides the app content in recent-app previews.",
+                    checked=hidePreviews,
+                    onChecked=onHidePreviews
+                )
+                OutlinedButton(onClick={showPatternDialog=true},modifier=Modifier.fillMaxWidth().padding(top=10.dp)){
+                    Text("Change backup pattern")
+                }
+                Button(onClick=onLock,modifier=Modifier.fillMaxWidth().padding(top=5.dp),colors=ButtonDefaults.buttonColors(containerColor=Accent,contentColor=Bg)){
+                    Icon(Icons.Default.Lock,contentDescription=null)
+                    Spacer(Modifier.width(8.dp))
+                    Text("Lock app now")
+                }
+            }
+        }
+        item{
+            SettingsCard("Data & backup","Keep your progress safe when changing devices",Icons.Default.Backup){
+                Text("Export your task checkmarks, publishing statuses, notes and app preferences. Your fingerprint and pattern credentials are never included.",color=Muted,fontSize=13.sp,lineHeight=19.sp)
+                Row(horizontalArrangement=Arrangement.spacedBy(8.dp),modifier=Modifier.fillMaxWidth().padding(top=10.dp)){
+                    OutlinedButton(onClick=onExport,modifier=Modifier.weight(1f)){
+                        Icon(Icons.Default.Backup,contentDescription=null)
+                        Spacer(Modifier.width(5.dp))
+                        Text("Export")
+                    }
+                    OutlinedButton(onClick=onImport,modifier=Modifier.weight(1f)){
+                        Text("Restore")
+                    }
+                }
+                if(backupMessage.isNotBlank()){
+                    Text(backupMessage,color=if(backupMessage.contains("successfully")||backupMessage.contains("restored"))Good else Muted,fontSize=12.sp,modifier=Modifier.padding(top=8.dp))
+                }
+                TextButton(onClick={showResetDialog=true},modifier=Modifier.align(Alignment.End)){
+                    Text("Reset progress and checkmarks",color=Muted,fontSize=12.sp)
+                }
+            }
+        }
+        item{
+            SettingsCard("About Project Cypher","App information and privacy",Icons.Default.Info){
+                SettingInfoRow("Version","1.5.0")
+                SettingInfoRow("Plan","Project Cypher · 2027")
+                SettingInfoRow("Storage","On this device")
+                Divider(Modifier.padding(vertical=8.dp),color=Panel2)
+                Text("Your plans, checkmarks and progress are stored locally on this phone. Nothing is uploaded unless you choose to export and share a backup.",color=Muted,fontSize=12.sp,lineHeight=18.sp)
+            }
+        }
+    }
+
+    if(showResetDialog){
+        AlertDialog(
+            onDismissRequest={showResetDialog=false},
+            title={Text("Reset your progress?")},
+            text={Text("This clears publishing statuses, notes and daily checkmarks on this phone. It does not change the 2027 plan or your app lock.")},
+            confirmButton={TextButton(onClick={onResetProgress;showResetDialog=false}){Text("Reset",color=Color(0xFFE59A9A))}},
+            dismissButton={TextButton(onClick={showResetDialog=false}){Text("Cancel")}},
+            containerColor=Panel
+        )
+    }
+    if(showPatternDialog){
+        AlertDialog(
+            onDismissRequest={showPatternDialog=false},
+            title={Text("Change backup pattern?")},
+            text={Text("You will create a new pattern now. Fingerprint will continue to be requested automatically after setup.")},
+            confirmButton={TextButton(onClick={onChangePattern;showPatternDialog=false}){Text("Continue",color=Accent)}},
+            dismissButton={TextButton(onClick={showPatternDialog=false}){Text("Cancel")}},
+            containerColor=Panel
+        )
+    }
+}
+
+@Composable
+private fun SettingsCard(title:String,subtitle:String,icon:androidx.compose.ui.graphics.vector.ImageVector,content:@Composable ColumnScope.()->Unit){
+    Card(
+        colors=CardDefaults.cardColors(containerColor=Panel),
+        shape=RoundedCornerShape(22.dp),
+        border=androidx.compose.foundation.BorderStroke(1.dp,Color.White.copy(alpha=.035f))
+    ){
+        Column(Modifier.fillMaxWidth().padding(17.dp)){
+            Row(verticalAlignment=Alignment.CenterVertically){
+                Box(Modifier.size(38.dp).clip(RoundedCornerShape(12.dp)).background(Accent.copy(alpha=.13f)),contentAlignment=Alignment.Center){
+                    Icon(icon,contentDescription=null,tint=Accent)
+                }
+                Spacer(Modifier.width(11.dp))
+                Column{
+                    Text(title,color=Color.White,fontSize=17.sp,fontWeight=FontWeight.SemiBold)
+                    Text(subtitle,color=Muted,fontSize=12.sp)
+                }
+            }
+            Spacer(Modifier.height(14.dp))
+            content()
         }
     }
 }
 
 @Composable
-private fun InsightsScreen(data:AppData,progress:Map<String,Progress>){
+private fun SettingSwitchRow(title:String,description:String,checked:Boolean,onChecked:(Boolean)->Unit){
+    Row(verticalAlignment=Alignment.CenterVertically,modifier=Modifier.fillMaxWidth()){
+        Column(Modifier.weight(1f).padding(end=9.dp)){
+            Text(title,color=Color.White,fontSize=14.sp,fontWeight=FontWeight.SemiBold)
+            Text(description,color=Muted,fontSize=12.sp,lineHeight=17.sp)
+        }
+        Switch(checked=checked,onCheckedChange=onChecked)
+    }
+}
+
+@Composable
+private fun SettingInfoRow(label:String,value:String){
+    Row(Modifier.fillMaxWidth().padding(vertical=4.dp),verticalAlignment=Alignment.CenterVertically){
+        Text(label,color=Muted,fontSize=13.sp,modifier=Modifier.weight(1f))
+        Text(value,color=Color.White,fontSize=13.sp,fontWeight=FontWeight.Medium)
+    }
+}
+
+@Composable
+private fun ProgressScreen(data:AppData,progress:Map<String,Progress>){
     LazyColumn(Modifier.fillMaxSize().padding(horizontal=18.dp),verticalArrangement=Arrangement.spacedBy(11.dp),contentPadding=PaddingValues(bottom=20.dp)){
         item{Text("A clear view of what you've completed",color=Muted,fontSize=12.sp);Text("Your progress",color=Color.White,fontSize=25.sp,fontWeight=FontWeight.SemiBold);Text("Only information you enter is counted.",color=Muted,fontSize=12.sp)}
         items(Channels){channel->
