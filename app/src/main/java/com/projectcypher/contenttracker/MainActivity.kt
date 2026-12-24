@@ -32,6 +32,7 @@ import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.VideoLibrary
 import androidx.compose.material3.*
+import androidx.compose.material3.Typography
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -46,6 +47,7 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.style.TextAlign
@@ -73,6 +75,28 @@ private val Months=listOf("January","February","March","April","May","June","Jul
 private val Channels=listOf("YouTube","International TikTok","Ethiopian TikTok")
 private val Statuses=listOf("Planned","In Progress","Recorded","Edited / Ready","Published","Skipped")
 
+// Uses Android's default typeface so Samsung's selected system font and font scale are respected.
+private val DeviceTypography: Typography by lazy {
+    val base = Typography()
+    Typography(
+        displayLarge = base.displayLarge.copy(fontFamily = FontFamily.Default),
+        displayMedium = base.displayMedium.copy(fontFamily = FontFamily.Default),
+        displaySmall = base.displaySmall.copy(fontFamily = FontFamily.Default),
+        headlineLarge = base.headlineLarge.copy(fontFamily = FontFamily.Default),
+        headlineMedium = base.headlineMedium.copy(fontFamily = FontFamily.Default),
+        headlineSmall = base.headlineSmall.copy(fontFamily = FontFamily.Default),
+        titleLarge = base.titleLarge.copy(fontFamily = FontFamily.Default),
+        titleMedium = base.titleMedium.copy(fontFamily = FontFamily.Default),
+        titleSmall = base.titleSmall.copy(fontFamily = FontFamily.Default),
+        bodyLarge = base.bodyLarge.copy(fontFamily = FontFamily.Default),
+        bodyMedium = base.bodyMedium.copy(fontFamily = FontFamily.Default),
+        bodySmall = base.bodySmall.copy(fontFamily = FontFamily.Default),
+        labelLarge = base.labelLarge.copy(fontFamily = FontFamily.Default),
+        labelMedium = base.labelMedium.copy(fontFamily = FontFamily.Default),
+        labelSmall = base.labelSmall.copy(fontFamily = FontFamily.Default)
+    )
+}
+
 data class DayBrief(val date:String,val day:String,val weekday:String,val month:String,val mission:String,val challenge:String,val hook:String,val youtubeTitle:String,val youtubeAction:String,val ethiopianAction:String,val ethiopianTopic:String,val fitness:String)
 data class ContentItem(val key:String,val channel:String,val date:String,val label:String,val title:String,val hook:String,val brief:String,val production:String)
 data class Progress(val status:String="Planned",val notes:String="",val url:String="",val views:String="")
@@ -96,6 +120,17 @@ class MainActivity:FragmentActivity(){
         window.setFlags(android.view.WindowManager.LayoutParams.FLAG_SECURE,android.view.WindowManager.LayoutParams.FLAG_SECURE)
         val prefs=getSharedPreferences("project_cypher_progress",MODE_PRIVATE)
         setContent{
+            MaterialTheme(
+                colorScheme = darkColorScheme(
+                    background = Bg,
+                    surface = Panel,
+                    primary = Accent,
+                    secondary = Cyan,
+                    onBackground = Color.White,
+                    onSurface = Color.White
+                ),
+                typography = DeviceTypography
+            ) {
             val data=remember{loadAppData(this@MainActivity)}
             var progress by remember{mutableStateOf(readProgress(prefs.getString("items","[]")?:"[]"))}
             var ticks by remember{mutableStateOf(readDailyTicks(prefs.getString("daily_ticks","[]")?:"[]"))}
@@ -113,6 +148,7 @@ class MainActivity:FragmentActivity(){
                 !configured->SecuritySetupScreen(this@MainActivity,prefs){configured=true;unlocked=true}
                 !unlocked->SecurityUnlockScreen(this@MainActivity,prefs){unlocked=true}
                 else->ProjectWorkspace(data,progress,ticks,saveProgress,toggleDaily){unlocked=false}
+            }
             }
         }
     }
@@ -180,10 +216,10 @@ private fun checkPattern(prefs:android.content.SharedPreferences,pattern:List<In
 }
 private fun todayString():String{val c=Calendar.getInstance();return String.format(Locale.US,"%04d-%02d-%02d",c.get(Calendar.YEAR),c.get(Calendar.MONTH)+1,c.get(Calendar.DAY_OF_MONTH))}
 private fun tasksFor(day:DayBrief,data:AppData):List<DailyTask>{
-    val result=mutableListOf(DailyTask("english","English challenge",""))
-    if(day.youtubeAction.isNotBlank())result.add(DailyTask("youtube","YouTube story",day.youtubeAction))
+    val result=mutableListOf(DailyTask("english","Task of the day",day.challenge))
+    if(day.youtubeAction.isNotBlank())result.add(DailyTask("youtube","YouTube",day.youtubeAction))
     if(day.ethiopianAction.isNotBlank())result.add(DailyTask("ethiopian","Ethiopian TikTok",day.ethiopianAction))
-    if(day.fitness.isNotBlank())result.add(DailyTask("fitness","Fitness / memory bank",day.fitness))
+    if(day.fitness.isNotBlank())result.add(DailyTask("fitness","Fitness & memory bank",day.fitness))
     return result
 }
 
@@ -278,14 +314,14 @@ private fun hitDot(position:Offset,width:Float,height:Float):Int?{
 
 @Composable
 private fun ProjectWorkspace(data:AppData,progress:Map<String,Progress>,ticks:Map<String,Set<String>>,saveProgress:(String,Progress)->Unit,toggleDaily:(String,String)->Unit,onLock:()->Unit){
-    var tab by remember{mutableStateOf("Home")};var channel by remember{mutableStateOf(Channels.first())};var query by remember{mutableStateOf("")}
+    var tab by remember{mutableStateOf("Calendar")};var channel by remember{mutableStateOf(Channels.first())};var query by remember{mutableStateOf("")}
     var selectedDate by remember{mutableStateOf(data.days.firstOrNull{it.date>=todayString()}?.date?:data.days.firstOrNull()?.date.orEmpty())}
     var month by remember{mutableIntStateOf(((selectedDate.substringOrNull(5,7)?.toIntOrNull()?:1)-1).coerceIn(0,11))}
     var opened by remember{mutableStateOf<ContentItem?>(null)}
     Scaffold(containerColor=Color.Transparent,bottomBar={
         NavigationBar(containerColor=Panel.copy(alpha=.98f)){
-            listOf("Home","Calendar","Channels","Library","Insights").forEach{name->
-                val icon=when(name){"Home"->Icons.Default.Home;"Calendar"->Icons.Default.CalendarMonth;"Channels"->Icons.Default.VideoLibrary;"Library"->Icons.Default.Search;else->Icons.Default.Insights}
+            listOf("Calendar","Channels","Library","Insights").forEach{name->
+                val icon=when(name){"Calendar"->Icons.Default.CalendarMonth;"Channels"->Icons.Default.VideoLibrary;"Library"->Icons.Default.Search;else->Icons.Default.Insights}
                 NavigationBarItem(selected=tab==name,onClick={tab=name},icon={Icon(icon,name)},label={Text(name,fontSize=10.sp)},colors=NavigationBarItemDefaults.colors(selectedIconColor=Accent,selectedTextColor=Accent,indicatorColor=Accent.copy(alpha=.14f),unselectedIconColor=Muted,unselectedTextColor=Muted))
             }
         }
@@ -295,7 +331,6 @@ private fun ProjectWorkspace(data:AppData,progress:Map<String,Progress>,ticks:Ma
                 WorkspaceHeader(onLock)
                 AnimatedContent(targetState=tab,transitionSpec={fadeIn(tween(260))+slideInHorizontally(tween(260)){it/16} togetherWith fadeOut(tween(150))},label="page"){
                     when(it){
-                        "Home"->HomeScreen(data,progress,selectedDate){opened=it}
                         "Calendar"->CalendarScreen(data,progress,ticks,selectedDate,{selectedDate=it},month,{month=(month+it+12)%12},toggleDaily){opened=it}
                         "Channels"->ChannelScreen(data,progress,channel,{channel=it}){opened=it}
                         "Library"->LibraryScreen(data,progress,query,{query=it}){opened=it}
@@ -401,7 +436,7 @@ private fun DailyPlanPanel(modifier:Modifier,day:DayBrief,data:AppData,progress:
         
         val animated by animateFloatAsState(if(tasks.isEmpty())0f else done.toFloat()/tasks.size,tween(500),label="daily-progress")
         LinearProgressIndicator(progress={animated},modifier=Modifier.fillMaxWidth().padding(top=7.dp).height(6.dp).clip(CircleShape),color=Good,trackColor=Panel2)
-        Text("Today's checklist",color=Muted,fontSize=12.sp,fontWeight=FontWeight.SemiBold,modifier=Modifier.padding(top=12.dp,bottom=6.dp))
+        Text("Tasks for this day",color=Muted,fontSize=12.sp,fontWeight=FontWeight.SemiBold,modifier=Modifier.padding(top=12.dp,bottom=6.dp))
         tasks.forEach{task->DailyChecklistRow(task,checked.contains(task.id)){toggle(day.date,task.id)}}
         Text("Scheduled content",color=Muted,fontSize=12.sp,fontWeight=FontWeight.SemiBold,modifier=Modifier.padding(top=13.dp,bottom=6.dp))
         data.items.filter{it.date==day.date}.forEach{item->ContentPreview(item,progress[item.key]?:Progress()){open(item)}}
