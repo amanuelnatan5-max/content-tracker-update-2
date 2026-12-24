@@ -64,11 +64,11 @@ import javax.crypto.spec.PBEKeySpec
 
 private val Bg=Color(0xFF080A12)
 private val Panel=Color(0xFF151A28)
-private val Panel2=Color(0xFF20283B)
-private val Accent=Color(0xFFA795FF)
-private val Cyan=Color(0xFF67DCEB)
-private val Muted=Color(0xFF9BA6BB)
-private val Good=Color(0xFF75E0AA)
+private val Panel2=Color(0xFF1C2230)
+private val Accent=Color(0xFFA59BCF)
+private val Cyan=Color(0xFF8DB9C1)
+private val Muted=Color(0xFFA0A8B7)
+private val Good=Color(0xFF8FBEA6)
 private val Months=listOf("January","February","March","April","May","June","July","August","September","October","November","December")
 private val Channels=listOf("YouTube","International TikTok","Ethiopian TikTok")
 private val Statuses=listOf("Planned","In Progress","Recorded","Edited / Ready","Published","Skipped")
@@ -180,7 +180,7 @@ private fun checkPattern(prefs:android.content.SharedPreferences,pattern:List<In
 }
 private fun todayString():String{val c=Calendar.getInstance();return String.format(Locale.US,"%04d-%02d-%02d",c.get(Calendar.YEAR),c.get(Calendar.MONTH)+1,c.get(Calendar.DAY_OF_MONTH))}
 private fun tasksFor(day:DayBrief,data:AppData):List<DailyTask>{
-    val result=mutableListOf(DailyTask("english","Complete today's English challenge",day.challenge))
+    val result=mutableListOf(DailyTask("english","English challenge", ""))
     data.items.firstOrNull{it.channel=="YouTube"&&it.date==day.date}?.let{result.add(DailyTask("youtube","YouTube: "+it.title,day.youtubeAction))}
     data.items.firstOrNull{it.channel=="Ethiopian TikTok"&&it.date==day.date}?.let{result.add(DailyTask("ethiopian","Ethiopian TikTok: "+it.title,day.ethiopianAction))}
     if(day.fitness.isNotBlank())result.add(DailyTask("fitness","Fitness / recovery archive",day.fitness))
@@ -189,9 +189,12 @@ private fun tasksFor(day:DayBrief,data:AppData):List<DailyTask>{
 
 @Composable
 private fun AmbientBackground(content:@Composable BoxScope.()->Unit){
-    val t=rememberInfiniteTransition(label="ambient")
-    val phase by t.animateFloat(0f,1f,infiniteRepeatable(tween(7000,easing=FastOutSlowInEasing),RepeatMode.Reverse),label="ambient-phase")
-    Box(Modifier.fillMaxSize().background(Brush.linearGradient(listOf(Bg,Panel.copy(alpha=.8f),Bg),start=Offset(phase*900f,0f),end=Offset(900f,900f-phase*700f))),content=content)
+    Box(
+        Modifier.fillMaxSize().background(
+            Brush.verticalGradient(listOf(Color(0xFF0B0E17), Bg, Color(0xFF0C1019)))
+        ),
+        content=content
+    )
 }
 @Composable
 private fun BrandMark(){
@@ -318,19 +321,19 @@ private fun WorkspaceHeader(onLock:()->Unit){
 private fun HomeScreen(data:AppData,progress:Map<String,Progress>,date:String,open:(ContentItem)->Unit){
     val day=data.days.firstOrNull{it.date==date}?:data.days.firstOrNull()
     LazyColumn(Modifier.fillMaxSize().padding(horizontal=18.dp),verticalArrangement=Arrangement.spacedBy(12.dp),contentPadding=PaddingValues(bottom=20.dp)){
-        item{Text("YOUR YEAR, IN MOTION",color=Muted,fontSize=10.sp,letterSpacing=2.sp);Text(day?.date?:"2027",color=Color.White,fontSize=29.sp,fontWeight=FontWeight.Bold);Text("DAY "+(day?.day?:"001")+" · "+day?.weekday.orEmpty()+" · "+day?.month.orEmpty(),color=Accent,fontSize=12.sp,fontWeight=FontWeight.SemiBold)}
-        item{Card(colors=CardDefaults.cardColors(containerColor=Panel),shape=RoundedCornerShape(20.dp)){Column(Modifier.padding(17.dp)){Text("MONTHLY ENGLISH MISSION",color=Muted,fontSize=10.sp,letterSpacing=1.5.sp);Text(day?.mission?:"Break the Silence",color=Color.White,fontSize=21.sp,fontWeight=FontWeight.Bold);Text("Two transformations. One year. Real evidence.",color=Muted,fontSize=12.sp)}}}
-        item{BriefCard("INTERNATIONAL TIKTOK · "+day?.day.orEmpty(),day?.challenge.orEmpty(),day?.hook.orEmpty(),Accent){data.items.firstOrNull{it.channel=="International TikTok"&&it.date==date}?.let(open)}}
-        item{BriefCard("YOUTUBE MASTER STORY",day?.youtubeTitle.orEmpty(),day?.youtubeAction.orEmpty(),Cyan){data.items.firstOrNull{it.channel=="YouTube"&&it.date==date}?.let(open)}}
-        item{BriefCard("ETHIOPIAN TIKTOK",day?.ethiopianTopic?.takeIf{it.isNotBlank()}?:"No scheduled post today",day?.ethiopianAction.orEmpty(),Good){data.items.firstOrNull{it.channel=="Ethiopian TikTok"&&it.date==date}?.let(open)}}
-        item{BriefCard("FITNESS / MEMORY BANK","Capture real life, not extra workouts",day?.fitness.orEmpty(),Muted){}}
-        item{Text("CHANNEL PROGRESS",color=Muted,fontSize=10.sp,letterSpacing=2.sp);Row(horizontalArrangement=Arrangement.spacedBy(8.dp)){ProgressTile("YouTube",data.items.filter{it.channel=="YouTube"},progress,Modifier.weight(1f));ProgressTile("International",data.items.filter{it.channel=="International TikTok"},progress,Modifier.weight(1f));ProgressTile("Ethiopian",data.items.filter{it.channel=="Ethiopian TikTok"},progress,Modifier.weight(1f))}}
+        item{Text("Your year, in motion",color=Muted,fontSize=12.sp);Text(day?.date?:"2027",color=Color.White,fontSize=30.sp,fontWeight=FontWeight.Bold);Text("Day "+(day?.day?:"001")+" · "+day?.weekday.orEmpty()+" · "+day?.month.orEmpty(),color=Muted,fontSize=12.sp)}
+        item{Card(colors=CardDefaults.cardColors(containerColor=Panel),shape=RoundedCornerShape(20.dp)){Column(Modifier.padding(17.dp)){Text("This month's focus",color=Muted,fontSize=12.sp);Text(day?.mission?:"Break the Silence",color=Color.White,fontSize=21.sp,fontWeight=FontWeight.SemiBold);Text("One year of real attempts and honest progress.",color=Muted,fontSize=12.sp)}}}
+        item{BriefCard("International TikTok · "+day?.day.orEmpty(),day?.challenge.orEmpty(),day?.hook.orEmpty(),Accent){data.items.firstOrNull{it.channel=="International TikTok"&&it.date==date}?.let(open)}}
+        item{BriefCard("YouTube story",day?.youtubeTitle.orEmpty(),day?.youtubeAction.orEmpty(),Cyan){data.items.firstOrNull{it.channel=="YouTube"&&it.date==date}?.let(open)}}
+        item{BriefCard("Ethiopian TikTok",day?.ethiopianTopic?.takeIf{it.isNotBlank()}?:"No scheduled post today",day?.ethiopianAction.orEmpty(),Good){data.items.firstOrNull{it.channel=="Ethiopian TikTok"&&it.date==date}?.let(open)}}
+        item{BriefCard("Fitness & memory bank","Capture real life, not extra workouts",day?.fitness.orEmpty(),Muted){}}
+        item{Text("Channel progress",color=Muted,fontSize=12.sp);Row(horizontalArrangement=Arrangement.spacedBy(8.dp)){ProgressTile("YouTube",data.items.filter{it.channel=="YouTube"},progress,Modifier.weight(1f));ProgressTile("International",data.items.filter{it.channel=="International TikTok"},progress,Modifier.weight(1f));ProgressTile("Ethiopian",data.items.filter{it.channel=="Ethiopian TikTok"},progress,Modifier.weight(1f))}}
     }
 }
 @Composable
 private fun BriefCard(label:String,title:String,detail:String,color:Color,click:()->Unit){
     Card(Modifier.fillMaxWidth().animateContentSize().clickable{click()},colors=CardDefaults.cardColors(containerColor=Panel.copy(alpha=.96f)),shape=RoundedCornerShape(18.dp)){
-        Column(Modifier.padding(15.dp)){Text(label,color=color,fontSize=9.sp,letterSpacing=1.2.sp,fontWeight=FontWeight.Bold);Spacer(Modifier.height(6.dp));Text(title.ifBlank{"No content scheduled"},color=Color.White,fontSize=15.sp,fontWeight=FontWeight.SemiBold);if(detail.isNotBlank()){Spacer(Modifier.height(4.dp));Text(detail,color=Muted,fontSize=11.sp,maxLines=4,overflow=TextOverflow.Ellipsis)};Spacer(Modifier.height(6.dp));Text("OPEN DETAILS  →",color=color,fontSize=10.sp,fontWeight=FontWeight.Bold)}
+        Column(Modifier.padding(horizontal=16.dp,vertical=17.dp)){Text(label,color=Muted,fontSize=11.sp,fontWeight=FontWeight.Medium);Spacer(Modifier.height(7.dp));Text(title.ifBlank{"No content scheduled"},color=Color.White,fontSize=16.sp,fontWeight=FontWeight.SemiBold);if(detail.isNotBlank()){Spacer(Modifier.height(5.dp));Text(detail,color=Muted,fontSize=12.sp,lineHeight=17.sp,maxLines=2,overflow=TextOverflow.Ellipsis)}}
     }
 }
 @Composable
@@ -347,7 +350,7 @@ private fun CalendarScreen(data:AppData,progress:Map<String,Progress>,ticks:Map<
     val cells=remember(month,count,offset){val raw=List(offset){0}+List(count){it+1};raw+List((7-raw.size%7)%7){0}}
     Column(Modifier.fillMaxSize().padding(horizontal=15.dp)){
         Row(verticalAlignment=Alignment.CenterVertically,modifier=Modifier.padding(bottom=4.dp)){
-            Column(Modifier.weight(1f)){Text("YOUR 2027 PLAN",color=Muted,fontSize=10.sp,letterSpacing=1.8.sp);Text("Calendar",color=Color.White,fontSize=25.sp,fontWeight=FontWeight.Bold)}
+            Column(Modifier.weight(1f)){Text("2027 plan",color=Muted,fontSize=12.sp);Text("Calendar",color=Color.White,fontSize=25.sp,fontWeight=FontWeight.SemiBold)}
             IconButton(onClick={onMonth(-1)}){Text("‹",color=Accent,fontSize=28.sp)}
             Text(Months[month],color=Color.White,fontSize=14.sp,fontWeight=FontWeight.Bold)
             IconButton(onClick={onMonth(1)}){Text("›",color=Accent,fontSize=28.sp)}
@@ -395,34 +398,34 @@ private fun DailyPlanPanel(modifier:Modifier,day:DayBrief,data:AppData,progress:
             Surface(color=Panel2,shape=RoundedCornerShape(12.dp)){Text(done.toString()+"/"+tasks.size,Modifier.padding(horizontal=11.dp,vertical=7.dp),color=Good,fontSize=12.sp,fontWeight=FontWeight.Bold)}
         }
         if(day.hook.isNotBlank())Text(day.hook,color=Muted,fontSize=11.sp,modifier=Modifier.padding(top=4.dp))
-        Text(day.mission,color=Accent,fontSize=11.sp,fontWeight=FontWeight.SemiBold,modifier=Modifier.padding(top=6.dp))
+        
         val animated by animateFloatAsState(if(tasks.isEmpty())0f else done.toFloat()/tasks.size,tween(500),label="daily-progress")
         LinearProgressIndicator(progress={animated},modifier=Modifier.fillMaxWidth().padding(top=7.dp).height(6.dp).clip(CircleShape),color=Good,trackColor=Panel2)
-        Text("TICK OFF TODAY'S PLAN",color=Muted,fontSize=10.sp,fontWeight=FontWeight.Bold,letterSpacing=1.4.sp,modifier=Modifier.padding(top=10.dp,bottom=5.dp))
+        Text("Today's checklist",color=Muted,fontSize=12.sp,fontWeight=FontWeight.SemiBold,modifier=Modifier.padding(top=12.dp,bottom=6.dp))
         tasks.forEach{task->DailyChecklistRow(task,checked.contains(task.id)){toggle(day.date,task.id)}}
-        Text("TODAY'S CONTENT",color=Muted,fontSize=10.sp,fontWeight=FontWeight.Bold,letterSpacing=1.4.sp,modifier=Modifier.padding(top=11.dp,bottom=5.dp))
+        Text("Scheduled content",color=Muted,fontSize=12.sp,fontWeight=FontWeight.SemiBold,modifier=Modifier.padding(top=13.dp,bottom=6.dp))
         data.items.filter{it.date==day.date}.forEach{item->ContentPreview(item,progress[item.key]?:Progress()){open(item)}}
-        if(day.fitness.isNotBlank()){Text("FITNESS / RECOVERY",color=Good,fontSize=10.sp,fontWeight=FontWeight.Bold,modifier=Modifier.padding(top=5.dp));Text(day.fitness,color=Muted,fontSize=11.sp,modifier=Modifier.padding(bottom=12.dp))}
+        if(day.fitness.isNotBlank()){Text("Fitness & recovery",color=Muted,fontSize=11.sp,fontWeight=FontWeight.SemiBold,modifier=Modifier.padding(top=7.dp));Text(day.fitness,color=Muted,fontSize=11.sp,lineHeight=16.sp,modifier=Modifier.padding(bottom=12.dp))}
     }
 }
 @Composable
 private fun DailyChecklistRow(task:DailyTask,checked:Boolean,toggle:()->Unit){
     Row(Modifier.fillMaxWidth().padding(vertical=3.dp).clip(RoundedCornerShape(13.dp)).background(if(checked)Good.copy(alpha=.09f)else Panel.copy(alpha=.88f)).clickable{toggle()}.padding(horizontal=9.dp,vertical=7.dp),verticalAlignment=Alignment.CenterVertically){
         Checkbox(checked=checked,onCheckedChange={toggle()},colors=CheckboxDefaults.colors(checkedColor=Good,uncheckedColor=Muted,checkmarkColor=Bg),modifier=Modifier.size(34.dp))
-        Spacer(Modifier.width(8.dp));Column(Modifier.weight(1f)){Text(task.title,color=if(checked)Good else Color.White,fontSize=12.sp,fontWeight=FontWeight.SemiBold);if(task.detail.isNotBlank())Text(task.detail,color=Muted,fontSize=10.sp,maxLines=2,overflow=TextOverflow.Ellipsis)}
-        if(checked)Text("DONE",color=Good,fontSize=8.sp,fontWeight=FontWeight.Bold)
+        Spacer(Modifier.width(8.dp));Column(Modifier.weight(1f)){Text(task.title,color=if(checked)Good else Color.White,fontSize=13.sp,fontWeight=FontWeight.Medium);if(task.detail.isNotBlank())Text(task.detail,color=Muted,fontSize=10.sp,maxLines=1,overflow=TextOverflow.Ellipsis)}
+        
     }
 }
 @Composable
 private fun ContentPreview(item:ContentItem,p:Progress,open:()->Unit){
     Card(Modifier.fillMaxWidth().padding(bottom=5.dp).clickable{open()},colors=CardDefaults.cardColors(containerColor=Panel2),shape=RoundedCornerShape(12.dp)){
-        Column(Modifier.padding(10.dp)){Row(verticalAlignment=Alignment.CenterVertically){Text(item.channel.uppercase(),color=Accent,fontSize=9.sp,fontWeight=FontWeight.Bold,modifier=Modifier.weight(1f));Text(p.status.uppercase(),color=if(p.status=="Published")Good else Muted,fontSize=8.sp)};Text(item.title,color=Color.White,fontSize=12.sp,fontWeight=FontWeight.SemiBold);if(item.hook.isNotBlank())Text(item.hook,color=Muted,fontSize=10.sp,maxLines=2,overflow=TextOverflow.Ellipsis);Text("Open production details  →",color=Accent,fontSize=9.sp,modifier=Modifier.padding(top=3.dp))}
+        Column(Modifier.padding(10.dp)){Row(verticalAlignment=Alignment.CenterVertically){Text(item.channel,color=Muted,fontSize=10.sp,fontWeight=FontWeight.Medium,modifier=Modifier.weight(1f));Text(p.status,color=if(p.status=="Published")Good else Muted,fontSize=9.sp)};Text(item.title,color=Color.White,fontSize=12.sp,fontWeight=FontWeight.SemiBold);if(item.hook.isNotBlank())Text(item.hook,color=Muted,fontSize=10.sp,maxLines=2,overflow=TextOverflow.Ellipsis);Text("View details  →",color=Muted,fontSize=10.sp,modifier=Modifier.padding(top=5.dp))}
     }
 }
 @Composable
 private fun ChannelScreen(data:AppData,progress:Map<String,Progress>,channel:String,select:(String)->Unit,open:(ContentItem)->Unit){
     Column(Modifier.fillMaxSize().padding(horizontal=18.dp)){
-        Text("YOUR PUBLISHING CHANNELS",color=Muted,fontSize=10.sp,letterSpacing=2.sp)
+        Text("Publishing channels",color=Muted,fontSize=12.sp)
         Row(horizontalArrangement=Arrangement.spacedBy(4.dp),modifier=Modifier.padding(vertical=8.dp)){Channels.forEach{name->FilterChip(selected=channel==name,onClick={select(name)},label={Text(when(name){"International TikTok"->"International";"Ethiopian TikTok"->"Ethiopian";else->"YouTube"},fontSize=9.sp)})}}
         val rows=data.items.filter{it.channel==channel};Text(rows.size.toString()+" planned items",color=Muted,fontSize=11.sp,modifier=Modifier.padding(bottom=6.dp))
         LazyColumn(verticalArrangement=Arrangement.spacedBy(7.dp),contentPadding=PaddingValues(bottom=18.dp)){items(rows){item->ContentCard(item,progress[item.key]?:Progress()){open(item)}}}
@@ -431,7 +434,7 @@ private fun ChannelScreen(data:AppData,progress:Map<String,Progress>,channel:Str
 @Composable
 private fun LibraryScreen(data:AppData,progress:Map<String,Progress>,query:String,setQuery:(String)->Unit,open:(ContentItem)->Unit){
     Column(Modifier.fillMaxSize().padding(horizontal=18.dp)){
-        Text("CONTENT LIBRARY",color=Muted,fontSize=10.sp,letterSpacing=2.sp)
+        Text("Content library",color=Muted,fontSize=12.sp)
         OutlinedTextField(value=query,onValueChange=setQuery,modifier=Modifier.fillMaxWidth(),label={Text("Search titles, hooks and prompts")},singleLine=true)
         val found=data.items.filter{item->query.isBlank()||listOf(item.title,item.hook,item.brief,item.production,item.channel,item.date,item.label).any{it.contains(query,true)}}
         Text(found.size.toString()+" results",color=Muted,fontSize=11.sp,modifier=Modifier.padding(vertical=7.dp))
@@ -441,13 +444,13 @@ private fun LibraryScreen(data:AppData,progress:Map<String,Progress>,query:Strin
 @Composable
 private fun ContentCard(item:ContentItem,p:Progress,open:()->Unit){
     Card(Modifier.fillMaxWidth().clickable{open()},colors=CardDefaults.cardColors(containerColor=Panel),shape=RoundedCornerShape(14.dp)){
-        Column(Modifier.padding(12.dp)){Row(verticalAlignment=Alignment.CenterVertically){Text(item.channel.uppercase(),color=Accent,fontSize=9.sp,letterSpacing=1.sp,modifier=Modifier.weight(1f));Text(p.status.uppercase(),color=if(p.status=="Published")Good else Muted,fontSize=8.sp)};Text(item.label,color=Muted,fontSize=10.sp);Text(item.title,color=Color.White,fontSize=14.sp,fontWeight=FontWeight.SemiBold);if(item.hook.isNotBlank())Text(item.hook,color=Muted,fontSize=11.sp,maxLines=2,overflow=TextOverflow.Ellipsis);Text(item.date,color=Accent,fontSize=10.sp,modifier=Modifier.padding(top=4.dp))}
+        Column(Modifier.padding(12.dp)){Row(verticalAlignment=Alignment.CenterVertically){Text(item.channel,color=Muted,fontSize=10.sp,modifier=Modifier.weight(1f));Text(p.status,color=if(p.status=="Published")Good else Muted,fontSize=9.sp)};Text(item.title,color=Color.White,fontSize=14.sp,fontWeight=FontWeight.SemiBold);if(item.hook.isNotBlank())Text(item.hook,color=Muted,fontSize=12.sp,lineHeight=16.sp,maxLines=2,overflow=TextOverflow.Ellipsis);Text(item.date,color=Muted,fontSize=10.sp,modifier=Modifier.padding(top=6.dp))}
     }
 }
 @Composable
 private fun InsightsScreen(data:AppData,progress:Map<String,Progress>){
     LazyColumn(Modifier.fillMaxSize().padding(horizontal=18.dp),verticalArrangement=Arrangement.spacedBy(11.dp),contentPadding=PaddingValues(bottom=20.dp)){
-        item{Text("MEASURE WHAT ACTUALLY HAPPENED",color=Muted,fontSize=10.sp,letterSpacing=1.5.sp);Text("Your progress",color=Color.White,fontSize=25.sp,fontWeight=FontWeight.Bold);Text("Only entered values are counted. Blank metrics remain unknown.",color=Muted,fontSize=11.sp)}
+        item{Text("A clear view of what you've completed",color=Muted,fontSize=12.sp);Text("Your progress",color=Color.White,fontSize=25.sp,fontWeight=FontWeight.SemiBold);Text("Only information you enter is counted.",color=Muted,fontSize=12.sp)}
         items(Channels){channel->
             val rows=data.items.filter{it.channel==channel};val published=rows.count{progress[it.key]?.status=="Published"};val recorded=rows.count{progress[it.key]?.status in listOf("Recorded","Edited / Ready")};val views=rows.mapNotNull{progress[it.key]?.views?.toLongOrNull()}.sum();val animated by animateFloatAsState(if(rows.isEmpty())0f else published.toFloat()/rows.size,tween(700),label="insight")
             Card(colors=CardDefaults.cardColors(containerColor=Panel),shape=RoundedCornerShape(15.dp)){Column(Modifier.padding(14.dp)){Text(channel,color=Accent,fontWeight=FontWeight.Bold);Text(published.toString()+" published · "+recorded+" recorded/edited · "+rows.size+" planned",color=Color.White,fontSize=12.sp);LinearProgressIndicator(progress={animated},modifier=Modifier.fillMaxWidth().padding(top=7.dp).height(6.dp).clip(CircleShape),color=Good,trackColor=Panel2);Text("Entered views: "+views,color=Muted,fontSize=10.sp,modifier=Modifier.padding(top=5.dp))}}
