@@ -180,10 +180,10 @@ private fun checkPattern(prefs:android.content.SharedPreferences,pattern:List<In
 }
 private fun todayString():String{val c=Calendar.getInstance();return String.format(Locale.US,"%04d-%02d-%02d",c.get(Calendar.YEAR),c.get(Calendar.MONTH)+1,c.get(Calendar.DAY_OF_MONTH))}
 private fun tasksFor(day:DayBrief,data:AppData):List<DailyTask>{
-    val result=mutableListOf(DailyTask("english","English challenge", ""))
-    data.items.firstOrNull{it.channel=="YouTube"&&it.date==day.date}?.let{result.add(DailyTask("youtube","YouTube: "+it.title,day.youtubeAction))}
-    data.items.firstOrNull{it.channel=="Ethiopian TikTok"&&it.date==day.date}?.let{result.add(DailyTask("ethiopian","Ethiopian TikTok: "+it.title,day.ethiopianAction))}
-    if(day.fitness.isNotBlank())result.add(DailyTask("fitness","Fitness / recovery archive",day.fitness))
+    val result=mutableListOf(DailyTask("english","English challenge",""))
+    if(day.youtubeAction.isNotBlank())result.add(DailyTask("youtube","YouTube story",day.youtubeAction))
+    if(day.ethiopianAction.isNotBlank())result.add(DailyTask("ethiopian","Ethiopian TikTok",day.ethiopianAction))
+    if(day.fitness.isNotBlank())result.add(DailyTask("fitness","Fitness / memory bank",day.fitness))
     return result
 }
 
@@ -198,9 +198,9 @@ private fun AmbientBackground(content:@Composable BoxScope.()->Unit){
 }
 @Composable
 private fun BrandMark(){
-    val t=rememberInfiniteTransition(label="brand")
-    val alpha by t.animateFloat(.55f,1f,infiniteRepeatable(tween(1600),RepeatMode.Reverse),label="brand-alpha")
-    Box(Modifier.size(72.dp).clip(RoundedCornerShape(23.dp)).background(Brush.linearGradient(listOf(Accent.copy(alpha=.28f),Cyan.copy(alpha=.14f)))),contentAlignment=Alignment.Center){Text("C",color=Accent.copy(alpha=alpha),fontSize=44.sp,fontWeight=FontWeight.Black)}
+    Box(Modifier.size(72.dp).clip(RoundedCornerShape(23.dp)).background(Brush.linearGradient(listOf(Accent.copy(alpha=.20f),Panel2))),contentAlignment=Alignment.Center){
+        Text("C",color=Accent,fontSize=44.sp,fontWeight=FontWeight.Black)
+    }
 }
 @Composable
 private fun SecurityPanel(content:@Composable ColumnScope.()->Unit){
@@ -310,9 +310,9 @@ private fun ProjectWorkspace(data:AppData,progress:Map<String,Progress>,ticks:Ma
 private fun String.substringOrNull(start:Int,end:Int)=if(length>=end)substring(start,end)else null
 @Composable
 private fun WorkspaceHeader(onLock:()->Unit){
-    val t=rememberInfiniteTransition(label="header-logo");val alpha by t.animateFloat(.6f,1f,infiniteRepeatable(tween(1700),RepeatMode.Reverse),label="alpha")
+
     Row(Modifier.fillMaxWidth().padding(horizontal=18.dp,vertical=10.dp),verticalAlignment=Alignment.CenterVertically){
-        Box(Modifier.size(38.dp).clip(RoundedCornerShape(12.dp)).background(Accent.copy(alpha=.16f)),contentAlignment=Alignment.Center){Text("C",color=Accent.copy(alpha=alpha),fontSize=24.sp,fontWeight=FontWeight.Black)}
+        Box(Modifier.size(38.dp).clip(RoundedCornerShape(12.dp)).background(Accent.copy(alpha=.16f)),contentAlignment=Alignment.Center){Text("C",color=Accent,fontSize=24.sp,fontWeight=FontWeight.Black)}
         Spacer(Modifier.width(10.dp));Column{Text("PROJECT CYPHER",color=Accent,fontSize=10.sp,letterSpacing=2.2.sp,fontWeight=FontWeight.Bold);Text("CONTENT WORKSPACE",color=Muted,fontSize=9.sp,letterSpacing=1.5.sp)}
         Spacer(Modifier.weight(1f));Text("2027",color=Color.White,fontWeight=FontWeight.Bold,fontSize=13.sp);IconButton(onClick=onLock){Icon(Icons.Default.Lock,contentDescription="Lock app",tint=Muted)}
     }
@@ -366,7 +366,7 @@ private fun CalendarScreen(data:AppData,progress:Map<String,Progress>,ticks:Map<
                                 val date=String.format(Locale.US,"2027-%02d-%02d",month+1,n);val selected=date==selectedDate
                                 val selectedDay=data.days.firstOrNull{it.date==date};val tasks=selectedDay?.let{tasksFor(it,data)}?:emptyList();val completed=ticks[date].orEmpty().size
                                 val color by animateColorAsState(if(selected)Accent else Panel2,tween(250),label="day-color")
-                                val scale by animateFloatAsState(if(selected)1f else .96f,tween(230),label="day-scale")
+                                val scale=1f
                                 Column(Modifier.weight(1f).aspectRatio(1.05f).graphicsLayer{scaleX=scale;scaleY=scale}.clip(RoundedCornerShape(11.dp)).background(color).clickable{onSelect(date)}.padding(2.dp),horizontalAlignment=Alignment.CenterHorizontally,verticalArrangement=Arrangement.Center){
                                     Text(n.toString(),color=if(selected)Bg else Color.White,fontSize=13.sp,fontWeight=if(selected)FontWeight.Bold else FontWeight.Medium)
                                     Row(horizontalArrangement=Arrangement.spacedBy(2.dp),verticalAlignment=Alignment.CenterVertically){
@@ -394,7 +394,7 @@ private fun DailyPlanPanel(modifier:Modifier,day:DayBrief,data:AppData,progress:
     val tasks=tasksFor(day,data);val done=tasks.count{checked.contains(it.id)}
     Column(modifier.verticalScroll(rememberScrollState()).animateContentSize()){
         Row(verticalAlignment=Alignment.CenterVertically){
-            Column(Modifier.weight(1f)){Text(day.date+" · DAY "+day.day,color=Accent,fontSize=10.sp,fontWeight=FontWeight.Bold,letterSpacing=1.1.sp);Text(day.challenge,color=Color.White,fontSize=17.sp,fontWeight=FontWeight.Bold)}
+            Column(Modifier.weight(1f)){Text(day.date+" · Day "+day.day,color=Muted,fontSize=11.sp,fontWeight=FontWeight.Medium);Text(day.challenge,color=Color.White,fontSize=17.sp,fontWeight=FontWeight.Bold)}
             Surface(color=Panel2,shape=RoundedCornerShape(12.dp)){Text(done.toString()+"/"+tasks.size,Modifier.padding(horizontal=11.dp,vertical=7.dp),color=Good,fontSize=12.sp,fontWeight=FontWeight.Bold)}
         }
         if(day.hook.isNotBlank())Text(day.hook,color=Muted,fontSize=11.sp,modifier=Modifier.padding(top=4.dp))
