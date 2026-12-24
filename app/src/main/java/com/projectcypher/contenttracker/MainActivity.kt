@@ -1,6 +1,30 @@
 package com.projectcypher.contenttracker
 
 import android.os.Bundle
+import android.Manifest
+import android.app.AlarmManager
+import android.app.NotificationChannel
+import android.app.NotificationManager
+import android.app.PendingIntent
+import android.app.TimePickerDialog
+import android.content.BroadcastReceiver
+import android.content.Context
+import android.content.Intent
+import android.content.pm.PackageManager
+import android.os.Build
+import android.provider.Settings as AndroidSettings
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.core.app.NotificationCompat
+import androidx.compose.material.icons.filled.ArrowBack
+import androidx.compose.material.icons.filled.Backup
+import androidx.compose.material.icons.filled.Notifications
+import androidx.compose.material.icons.filled.Palette
+import androidx.compose.material.icons.filled.TextFields
+import androidx.compose.material.icons.filled.Vibration
 import androidx.activity.compose.setContent
 import androidx.biometric.BiometricManager
 import androidx.biometric.BiometricPrompt
@@ -68,13 +92,24 @@ import java.util.Locale
 import javax.crypto.SecretKeyFactory
 import javax.crypto.spec.PBEKeySpec
 
-private val Bg=Color(0xFF080A12)
-private val Panel=Color(0xFF151A28)
-private val Panel2=Color(0xFF1C2230)
-private val Accent=Color(0xFFA59BCF)
-private val Cyan=Color(0xFF8DB9C1)
-private val Muted=Color(0xFFA0A8B7)
-private val Good=Color(0xFF8FBEA6)
+private data class CypherPalette(
+    val background:Color,val panel:Color,val panel2:Color,val accent:Color,
+    val cyan:Color,val muted:Color,val good:Color
+)
+private val palettes=mapOf(
+    "midnight" to CypherPalette(Color(0xFF080A12),Color(0xFF151A28),Color(0xFF1C2230),Color(0xFFA59BCF),Color(0xFF8DB9C1),Color(0xFFA0A8B7),Color(0xFF8FBEA6)),
+    "graphite" to CypherPalette(Color(0xFF0B0E13),Color(0xFF171D26),Color(0xFF242D39),Color(0xFF9EB2D2),Color(0xFF83B5C2),Color(0xFFA9B2BF),Color(0xFF91B9A6)),
+    "aurora" to CypherPalette(Color(0xFF07110F),Color(0xFF12201D),Color(0xFF1C302A),Color(0xFFB1C69E),Color(0xFF83BBC0),Color(0xFFA6B7AE),Color(0xFFA2C99A)
+)
+private var activePalette by mutableStateOf(palettes.getValue("midnight"))
+private val Bg get()=activePalette.background
+private val Panel get()=activePalette.panel
+private val Panel2 get()=activePalette.panel2
+private val Accent get()=activePalette.accent
+private val Cyan get()=activePalette.cyan
+private val Muted get()=activePalette.muted
+private val Good get()=activePalette.good
+private fun setPalette(id:String){activePalette=palettes[id]?:palettes.getValue("midnight")}
 private val Months=listOf("January","February","March","April","May","June","July","August","September","October","November","December")
 private val Channels=listOf("YouTube","International TikTok","Ethiopian TikTok")
 private val Statuses=listOf("Planned","In Progress","Recorded","Edited / Ready","Published","Skipped")
@@ -109,63 +144,163 @@ private fun typographyFor(style: String): Typography {
 }
 
 private val LocalMotionEnabled = staticCompositionLocalOf { true }
+private val LocalHapticsEnabled = staticCompositionLocalOf { true }
+
+private const val REMINDER_CHANNEL_ID = "project_cypher_daily"
+private const val REMINDER_REQUEST_CODE = 2701
 
 data class DayBrief(val date:String,val day:String,val weekday:String,val month:String,val mission:String,val challenge:String,val hook:String,val youtubeTitle:String,val youtubeAction:String,val ethiopianAction:String,val ethiopianTopic:String,val fitness:String)
 data class ContentItem(val key:String,val channel:String,val date:String,val label:String,val title:String,val hook:String,val brief:String,val production:String)
 data class Progress(val status:String="Planned",val notes:String="",val url:String="",val views:String="")
-data class DailyTask(val id:String,val title:String,val detail:String)
-data class AppData(val days:List<DayBrief>,val items:List<ContentItem>)
+data class DailyTask(val id:String,val title:String,val original:String,val what:String,val how:String,val result:String)
+data class AppData(val days:List<DayBrief>,val items:List<ContentItem>,val instructions:Map<String,List<DailyTask>>)
 
 class MainActivity:FragmentActivity(){
     var backgroundLockCallback:(()->Unit)?=null
-    fun biometricAvailable():Boolean=BiometricManager.from(this).canAuthenticate(BiometricManager.Authenticators.BIOMETRIC_WEAK)==BiometricManager.BIOMETRIC_SUCCESS
+
+    fun biometricAvailable():Boolean=
+        BiometricManager.from(this).canAuthenticate(BiometricManager.Authenticators.BIOMETRIC_WEAK)==BiometricManager.BIOMETRIC_SUCCESS
+
     fun requestBiometric(onSuccess:()->Unit,onFallback:()->Unit,onError:(String)->Unit){
         val prompt=BiometricPrompt(this,ContextCompat.getMainExecutor(this),object:BiometricPrompt.AuthenticationCallback(){
             override fun onAuthenticationSucceeded(result:BiometricPrompt.AuthenticationResult){onSuccess()}
-            override fun onAuthenticationError(errorCode:Int,errString:CharSequence){if(errorCode==BiometricPrompt.ERROR_NEGATIVE_BUTTON)onFallback()else onError(errString.toString())}
-            override fun onAuthenticationFailed(){ /* Keep the system prompt open so another fingerprint scan can be tried. */ }
+            override fun onAuthenticationError(errorCode:Int,errString:CharSequence){
+                if(errorCode==BiometricPrompt.ERROR_NEGATIVE_BUTTON)onFallback()else onError(errString.toString())
+            }
+            override fun onAuthenticationFailed(){ /* Leave the system prompt open for another fingerprint scan. */ }
         })
-        val info=BiometricPrompt.PromptInfo.Builder().setTitle("Unlock Project Cypher").setSubtitle("Verify your identity to open your private workspace").setAllowedAuthenticators(BiometricManager.Authenticators.BIOMETRIC_WEAK).setNegativeButtonText("Use pattern").build()
+        val info=BiometricPrompt.PromptInfo.Builder()
+            .setTitle("Unlock Project Cypher")
+            .setSubtitle("Verify your identity to open your private workspace")
+            .setAllowedAuthenticators(BiometricManager.Authenticators.BIOMETRIC_WEAK)
+            .setNegativeButtonText("Use pattern")
+            .build()
         prompt.authenticate(info)
     }
+
     override fun onCreate(savedInstanceState:Bundle?){
         super.onCreate(savedInstanceState)
-        window.setFlags(android.view.WindowManager.LayoutParams.FLAG_SECURE,android.view.WindowManager.LayoutParams.FLAG_SECURE)
         val prefs=getSharedPreferences("project_cypher_progress",MODE_PRIVATE)
+        setPalette(prefs.getString("theme_style","midnight")?:"midnight")
+        if(prefs.getBoolean("hide_screen_previews",true)){
+            window.setFlags(android.view.WindowManager.LayoutParams.FLAG_SECURE,android.view.WindowManager.LayoutParams.FLAG_SECURE)
+        }else{
+            window.clearFlags(android.view.WindowManager.LayoutParams.FLAG_SECURE)
+        }
+        createDailyReminderChannel(this)
         setContent{
             MaterialTheme(
-                colorScheme = darkColorScheme(
-                    background = Bg,
-                    surface = Panel,
-                    primary = Accent,
-                    secondary = Cyan,
-                    onBackground = Color.White,
-                    onSurface = Color.White
+                colorScheme=darkColorScheme(
+                    background=Bg,surface=Panel,primary=Accent,secondary=Cyan,
+                    onBackground=Color.White,onSurface=Color.White
                 ),
-                typography = typographyFor("system")
-            ) {
-            val data=remember{loadAppData(this@MainActivity)}
-            var progress by remember{mutableStateOf(readProgress(prefs.getString("items","[]")?:"[]"))}
-            var ticks by remember{mutableStateOf(readDailyTicks(prefs.getString("daily_ticks","[]")?:"[]"))}
-            var configured by remember{mutableStateOf(prefs.getString("pattern_hash",null)!=null)}
-            var unlocked by remember{mutableStateOf(false)}
-            val saveProgress:(String,Progress)->Unit={key,value->progress=progress.toMutableMap().apply{put(key,value)};prefs.edit().putString("items",writeProgress(progress)).apply()}
-            val toggleDaily:(String,String)->Unit={date,task->
-                val next=ticks.toMutableMap()
-                val checks=(next[date]?:emptySet()).toMutableSet()
-                if(checks.contains(task))checks.remove(task)else checks.add(task)
-                next[date]=checks;ticks=next;prefs.edit().putString("daily_ticks",writeDailyTicks(ticks)).apply()
-            }
-            DisposableEffect(this@MainActivity){backgroundLockCallback={unlocked=false};onDispose{backgroundLockCallback=null}}
-            when{
-                !configured->SecuritySetupScreen(this@MainActivity,prefs){configured=true;unlocked=true}
-                !unlocked->SecurityUnlockScreen(this@MainActivity,prefs){unlocked=true}
-                else->ProjectWorkspace(data,progress,ticks,saveProgress,toggleDaily,prefs){unlocked=false}
-            }
+                typography=typographyFor("system")
+            ){
+                val data=remember{loadAppData(this@MainActivity)}
+                var progress by remember{mutableStateOf(readProgress(prefs.getString("items","[]")?:"[]"))}
+                var ticks by remember{mutableStateOf(readDailyTicks(prefs.getString("daily_ticks","[]")?:"[]"))}
+                var configured by remember{mutableStateOf(prefs.getString("pattern_hash",null)!=null)}
+                var unlocked by remember{mutableStateOf(false)}
+
+                val saveProgress:(String,Progress)->Unit={key,value->
+                    progress=progress.toMutableMap().apply{put(key,value)}
+                    prefs.edit().putString("items",writeProgress(progress)).apply()
+                }
+                val toggleDaily:(String,String)->Unit={date,task->
+                    val next=ticks.toMutableMap()
+                    val checks=(next[date]?:emptySet()).toMutableSet()
+                    if(checks.contains(task))checks.remove(task)else checks.add(task)
+                    next[date]=checks
+                    ticks=next
+                    prefs.edit().putString("daily_ticks",writeDailyTicks(ticks)).apply()
+                }
+                val restoreData:(String,String)->Unit={itemsJson,ticksJson->
+                    progress=readProgress(itemsJson)
+                    ticks=readDailyTicks(ticksJson)
+                    prefs.edit().putString("items",itemsJson).putString("daily_ticks",ticksJson).apply()
+                }
+                val changePattern={
+                    prefs.edit().remove("pattern_hash").remove("pattern_salt").apply()
+                    configured=false
+                    unlocked=false
+                }
+                DisposableEffect(this@MainActivity){
+                    backgroundLockCallback={
+                        if(prefs.getBoolean("lock_on_background",true))unlocked=false
+                    }
+                    onDispose{backgroundLockCallback=null}
+                }
+                when{
+                    !configured->SecuritySetupScreen(this@MainActivity,prefs){configured=true;unlocked=true}
+                    !unlocked->SecurityUnlockScreen(this@MainActivity,prefs){unlocked=true}
+                    else->ProjectWorkspace(
+                        data,progress,ticks,saveProgress,toggleDaily,prefs,
+                        restoreData,changePattern,{unlocked=false}
+                    )
+                }
             }
         }
     }
-    override fun onStop(){backgroundLockCallback?.invoke();super.onStop()}
+
+    override fun onStop(){
+        backgroundLockCallback?.invoke()
+        super.onStop()
+    }
+}
+
+private fun createDailyReminderChannel(context:Context){
+    if(Build.VERSION.SDK_INT>=Build.VERSION_CODES.O){
+        val manager=context.getSystemService(NotificationManager::class.java)
+        val channel=NotificationChannel(
+            REMINDER_CHANNEL_ID,"Daily plan reminder",NotificationManager.IMPORTANCE_DEFAULT
+        ).apply{description="A gentle reminder to open today's Project Cypher plan."}
+        manager.createNotificationChannel(channel)
+    }
+}
+
+private fun scheduleDailyReminder(context:Context,enabled:Boolean,hour:Int,minute:Int){
+    val alarm=context.getSystemService(AlarmManager::class.java)
+    val intent=Intent(context,DailyReminderReceiver::class.java)
+    val pending=PendingIntent.getBroadcast(
+        context,REMINDER_REQUEST_CODE,intent,
+        PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+    )
+    if(!enabled){
+        alarm.cancel(pending)
+        return
+    }
+    val next=Calendar.getInstance().apply{
+        set(Calendar.HOUR_OF_DAY,hour)
+        set(Calendar.MINUTE,minute)
+        set(Calendar.SECOND,0)
+        set(Calendar.MILLISECOND,0)
+        if(timeInMillis<=System.currentTimeMillis())add(Calendar.DAY_OF_YEAR,1)
+    }
+    alarm.setInexactRepeating(
+        AlarmManager.RTC_WAKEUP,next.timeInMillis,AlarmManager.INTERVAL_DAY,pending
+    )
+}
+
+class DailyReminderReceiver:BroadcastReceiver(){
+    override fun onReceive(context:Context,intent:Intent?){
+        val prefs=context.getSharedPreferences("project_cypher_progress",Context.MODE_PRIVATE)
+        if(!prefs.getBoolean("daily_reminder_enabled",false))return
+        val launch=Intent(context,MainActivity::class.java)
+        val contentIntent=PendingIntent.getActivity(
+            context,REMINDER_REQUEST_CODE,launch,
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
+        val notification=NotificationCompat.Builder(context,REMINDER_CHANNEL_ID)
+            .setSmallIcon(android.R.drawable.ic_dialog_info)
+            .setContentTitle("Your Project Cypher plan is ready")
+            .setContentText("Open today's calendar and take the next small step.")
+            .setContentIntent(contentIntent)
+            .setAutoCancel(true)
+            .setPriority(NotificationCompat.PRIORITY_DEFAULT)
+            .build()
+        val manager=context.getSystemService(NotificationManager::class.java)
+        manager.notify(REMINDER_REQUEST_CODE,notification)
+    }
 }
 
 private fun loadAppData(activity:MainActivity):AppData{
@@ -187,7 +322,8 @@ private fun loadAppData(activity:MainActivity):AppData{
         all.add(ContentItem("ethiopian:"+date,"Ethiopian TikTok",date,"WEEKLY AMHARIC ADAPTATION",r["Working_Post_Title_English"].orEmpty(),r["English_Hook_or_Open"].orEmpty(),r["Main_Story_Angle_English"].orEmpty(),listOf("Audience_Connection_English","Footage_to_Reuse_English","Positioning_Guardrail_English").mapNotNull{r[it]}.filter{it.isNotBlank()}.joinToString("\n\n")))
     }
     val days=master.map{r->DayBrief(r["Date"].orEmpty(),r["Day_of_Year"].orEmpty(),r["Weekday"].orEmpty(),r["Month"].orEmpty(),r["Project_Cypher_Monthly_English_Mission"].orEmpty(),r["International_TikTok_Challenge"].orEmpty(),r["International_TikTok_Hook"].orEmpty(),r["YouTube_Master_Episode_Title"].orEmpty(),r["YouTube_Action_Today"].orEmpty(),r["Ethiopian_TikTok_Action"].orEmpty(),r["Ethiopian_TikTok_Topic_if_Publish_Day"].orEmpty(),r["Fitness_Footage_or_Archive_Action"].orEmpty())}
-    return AppData(days,all.sortedWith(compareBy<ContentItem>{it.date}.thenBy{it.channel}))
+    val instructions=readTaskInstructions(activity,"content_plan/05_Daily_Task_Instructions_2027.json")
+    return AppData(days,all.sortedWith(compareBy<ContentItem>{it.date}.thenBy{it.channel}),instructions)
 }
 private fun readCsv(activity:MainActivity,path:String):List<Map<String,String>> = try{
     val raw=activity.assets.open(path).bufferedReader(Charsets.UTF_8).use{it.readText()}.removePrefix("\uFEFF")
@@ -200,6 +336,33 @@ private fun parseCsv(text:String):List<List<String>>{
     if(cell.isNotEmpty()||row.isNotEmpty()){row.add(cell.toString());if(row.any{it.isNotBlank()})out.add(row)}
     return out
 }
+private fun readTaskInstructions(activity:MainActivity,path:String):Map<String,List<DailyTask>> = try{
+    val raw=activity.assets.open(path).bufferedReader(Charsets.UTF_8).use{it.readText()}
+    val root=JSONObject(raw)
+    val days=root.getJSONArray("days")
+    buildMap{
+        for(i in 0 until days.length()){
+            val day=days.getJSONObject(i)
+            val date=day.getString("date")
+            val array=day.getJSONArray("tasks")
+            val tasks=buildList{
+                for(j in 0 until array.length()){
+                    val item=array.getJSONObject(j)
+                    add(DailyTask(
+                        item.getString("id"),
+                        item.getString("title"),
+                        item.optString("original"),
+                        item.optString("what"),
+                        item.optString("how"),
+                        item.optString("result")
+                    ))
+                }
+            }
+            put(date,tasks)
+        }
+    }
+}catch(_:Exception){emptyMap()}
+
 private fun readProgress(raw:String):Map<String,Progress> = try{val a=JSONArray(raw);(0 until a.length()).associate{i->val o=a.getJSONObject(i);o.getString("key") to Progress(o.optString("status","Planned"),o.optString("notes"),o.optString("url"),o.optString("views"))}}catch(_:Exception){emptyMap()}
 private fun writeProgress(map:Map<String,Progress>):String=JSONArray().apply{map.forEach{(k,p)->put(JSONObject().apply{put("key",k);put("status",p.status);put("notes",p.notes);put("url",p.url);put("views",p.views)})}}.toString()
 private fun readDailyTicks(raw:String):Map<String,Set<String>> = try{val a=JSONArray(raw);(0 until a.length()).associate{i->val o=a.getJSONObject(i);val c=o.optJSONArray("checks")?:JSONArray();o.getString("date") to (0 until c.length()).map{c.getString(it)}.toSet()}}catch(_:Exception){emptyMap()}
@@ -231,13 +394,9 @@ private fun checkPattern(prefs:android.content.SharedPreferences,pattern:List<In
     } catch(_:Exception) { false }
 }
 private fun todayString():String{val c=Calendar.getInstance();return String.format(Locale.US,"%04d-%02d-%02d",c.get(Calendar.YEAR),c.get(Calendar.MONTH)+1,c.get(Calendar.DAY_OF_MONTH))}
-private fun tasksFor(day:DayBrief,data:AppData):List<DailyTask>{
-    val result=mutableListOf(DailyTask("english","Task of the day",day.challenge))
-    if(day.youtubeAction.isNotBlank())result.add(DailyTask("youtube","YouTube",day.youtubeAction))
-    if(day.ethiopianAction.isNotBlank())result.add(DailyTask("ethiopian","Ethiopian TikTok",day.ethiopianAction))
-    if(day.fitness.isNotBlank())result.add(DailyTask("fitness","Fitness & memory bank",day.fitness))
-    return result
-}
+private fun tasksFor(day:DayBrief,data:AppData):List<DailyTask> =
+    data.instructions[day.date].orEmpty()
+
 
 @Composable
 private fun AmbientBackground(
