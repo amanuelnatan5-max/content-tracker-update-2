@@ -94,7 +94,7 @@ class MainActivity:FragmentActivity(){
     override fun onCreate(savedInstanceState:Bundle?){
         super.onCreate(savedInstanceState)
         window.setFlags(android.view.WindowManager.LayoutParams.FLAG_SECURE,android.view.WindowManager.LayoutParams.FLAG_SECURE)
-        val prefs=getSharedPreferences("project_cypher_secure",MODE_PRIVATE)
+        val prefs=getSharedPreferences("project_cypher_progress",MODE_PRIVATE)
         setContent{
             val data=remember{loadAppData(this@MainActivity)}
             var progress by remember{mutableStateOf(readProgress(prefs.getString("items","[]")?:"[]"))}
