@@ -239,18 +239,35 @@ private fun tasksFor(day:DayBrief,data:AppData):List<DailyTask>{
 }
 
 @Composable
-private fun AmbientBackground(content:@Composable BoxScope.()->Unit){
+private fun AmbientBackground(
+    motionEnabled:Boolean=LocalMotionEnabled.current,
+    content:@Composable BoxScope.()->Unit
+){
+    val transition=rememberInfiniteTransition(label="ambient-motion")
+    val drift by transition.animateFloat(
+        initialValue=0f,
+        targetValue=1f,
+        animationSpec=infiniteRepeatable(tween(8500,easing=FastOutSlowInEasing),RepeatMode.Reverse),
+        label="ambient-drift"
+    )
+    val shift=if(motionEnabled)drift else 0f
     Box(
         Modifier.fillMaxSize().background(
-            Brush.verticalGradient(listOf(Color(0xFF0B0E17), Bg, Color(0xFF0C1019)))
+            Brush.linearGradient(
+                colors=listOf(Color(0xFF0A0D18),Panel.copy(alpha=.92f),Bg,Color(0xFF141A2B)),
+                start=Offset(shift*700f,0f),
+                end=Offset(1000f,900f-shift*500f)
+            )
         ),
         content=content
     )
 }
 @Composable
 private fun BrandMark(){
-    Box(Modifier.size(72.dp).clip(RoundedCornerShape(23.dp)).background(Brush.linearGradient(listOf(Accent.copy(alpha=.20f),Panel2))),contentAlignment=Alignment.Center){
-        Text("C",color=Accent,fontSize=44.sp,fontWeight=FontWeight.Black)
+    val pulse=rememberInfiniteTransition(label="brand-pulse")
+    val alpha by pulse.animateFloat(.72f,1f,infiniteRepeatable(tween(1900),RepeatMode.Reverse),label="brand-glow")
+    Box(Modifier.size(76.dp).clip(RoundedCornerShape(24.dp)).background(Brush.linearGradient(listOf(Accent.copy(alpha=.24f),Panel2,Cyan.copy(alpha=.10f)))),contentAlignment=Alignment.Center){
+        Text("C",color=Accent.copy(alpha=alpha),fontSize=46.sp,fontWeight=FontWeight.Black)
     }
 }
 @Composable
@@ -475,7 +492,12 @@ private fun ProjectWorkspace(
                             label="page"
                         ){screen->
                             when(screen){
-                                "Calendar"->CalendarScreen(data,progress,ticks,selectedDate,{selectedDate=it},month,{month=(month+it+12)%12},toggleDaily){opened=it}
+                                "Calendar"->CalendarScreen(data,progress,ticks,selectedDate,{selectedDate=it},month,{delta->
+                                    month=(month+delta+12)%12
+                                    val nextMonth=month+1
+                                    val firstDate=String.format(Locale.US,"2027-%02d-01",nextMonth)
+                                    selectedDate=data.days.firstOrNull{it.date>=firstDate && it.date.startsWith(String.format(Locale.US,"2027-%02d",nextMonth))}?.date?:firstDate
+                                },toggleDaily){opened=it}
                                 "Channels"->ChannelScreen(data,progress,channel,{channel=it}){opened=it}
                                 "Library"->LibraryScreen(data,progress,query,{query=it}){opened=it}
                                 "Insights"->InsightsScreen(data,progress)
@@ -502,9 +524,10 @@ private fun ProjectWorkspace(
 private fun String.substringOrNull(start:Int,end:Int)=if(length>=end)substring(start,end)else null
 @Composable
 private fun WorkspaceHeader(onLock:()->Unit){
-
+    val pulse=rememberInfiniteTransition(label="workspace-mark")
+    val alpha by pulse.animateFloat(.75f,1f,infiniteRepeatable(tween(2200),RepeatMode.Reverse),label="workspace-mark-alpha")
     Row(Modifier.fillMaxWidth().padding(horizontal=18.dp,vertical=10.dp),verticalAlignment=Alignment.CenterVertically){
-        Box(Modifier.size(38.dp).clip(RoundedCornerShape(12.dp)).background(Accent.copy(alpha=.16f)),contentAlignment=Alignment.Center){Text("C",color=Accent,fontSize=24.sp,fontWeight=FontWeight.Black)}
+        Box(Modifier.size(40.dp).clip(RoundedCornerShape(13.dp)).background(Brush.linearGradient(listOf(Accent.copy(alpha=.22f),Panel2))),contentAlignment=Alignment.Center){Text("C",color=Accent.copy(alpha=alpha),fontSize=25.sp,fontWeight=FontWeight.Black)}
         Spacer(Modifier.width(10.dp));Column{Text("PROJECT CYPHER",color=Accent,fontSize=10.sp,letterSpacing=2.2.sp,fontWeight=FontWeight.Bold);Text("CONTENT WORKSPACE",color=Muted,fontSize=9.sp,letterSpacing=1.5.sp)}
         Spacer(Modifier.weight(1f));Text("2027",color=Color.White,fontWeight=FontWeight.Bold,fontSize=13.sp);IconButton(onClick=onLock){Icon(Icons.Default.Lock,contentDescription="Lock app",tint=Muted)}
     }
@@ -557,15 +580,15 @@ private fun CalendarScreen(data:AppData,progress:Map<String,Progress>,ticks:Map<
                             else{
                                 val date=String.format(Locale.US,"2027-%02d-%02d",month+1,n);val selected=date==selectedDate
                                 val selectedDay=data.days.firstOrNull{it.date==date};val tasks=selectedDay?.let{tasksFor(it,data)}?:emptyList();val completed=ticks[date].orEmpty().size
-                                val color by animateColorAsState(if(selected)Accent else Panel2,tween(250),label="day-color")
-                                val scale=1f
+                                val color by animateColorAsState(if(selected)Accent else Panel2,animationSpec=tween(320),label="day-color")
+                                val scale by animateFloatAsState(if(selected && LocalMotionEnabled.current)1.045f else 1f,animationSpec=spring(dampingRatio=Spring.DampingRatioMediumBouncy,stiffness=Spring.StiffnessLow),label="selected-day-scale")
                                 Column(Modifier.weight(1f).aspectRatio(1.05f).graphicsLayer{scaleX=scale;scaleY=scale}.clip(RoundedCornerShape(11.dp)).background(color).clickable{onSelect(date)}.padding(2.dp),horizontalAlignment=Alignment.CenterHorizontally,verticalArrangement=Arrangement.Center){
-                                    Text(n.toString(),color=if(selected)Bg else Color.White,fontSize=13.sp,fontWeight=if(selected)FontWeight.Bold else FontWeight.Medium)
+                                    Text(n.toString(),color=if(selected)Bg else Color.White,fontSize=15.sp,fontWeight=if(selected)FontWeight.Bold else FontWeight.Medium)
                                     Row(horizontalArrangement=Arrangement.spacedBy(2.dp),verticalAlignment=Alignment.CenterVertically){
                                         if(data.items.any{it.date==date&&it.channel=="YouTube"})Box(Modifier.size(4.dp).background(if(selected)Bg else Cyan,CircleShape))
                                         if(data.items.any{it.date==date&&it.channel=="Ethiopian TikTok"})Box(Modifier.size(4.dp).background(if(selected)Bg else Good,CircleShape))
                                         if(tasks.isNotEmpty()&&completed>=tasks.size)Text("✓",color=if(selected)Bg else Good,fontSize=8.sp,fontWeight=FontWeight.Bold)
-                                        else if(completed>0)Text(completed.toString()+"/"+tasks.size,color=if(selected)Bg else Muted,fontSize=7.sp)
+                                        else if(completed>0)Text(completed.toString()+"/"+tasks.size,color=if(selected)Bg else Muted,fontSize=9.sp)
                                     }
                                 }
                             }
@@ -574,7 +597,7 @@ private fun CalendarScreen(data:AppData,progress:Map<String,Progress>,ticks:Map<
                 }
             }
         }
-        Row(horizontalArrangement=Arrangement.spacedBy(10.dp),verticalAlignment=Alignment.CenterVertically,modifier=Modifier.padding(top=7.dp)){LegendDot(Cyan,"YouTube");LegendDot(Good,"Ethiopian TikTok");Text("Checks save automatically",color=Muted,fontSize=9.sp)}
+        Row(horizontalArrangement=Arrangement.spacedBy(10.dp),verticalAlignment=Alignment.CenterVertically,modifier=Modifier.padding(top=7.dp)){LegendDot(Cyan,"YouTube");LegendDot(Good,"Ethiopian TikTok");Text("Checks save automatically",color=Muted,fontSize=11.sp)}
         Divider(Modifier.padding(vertical=8.dp),color=Panel2)
         if(day!=null)DailyPlanPanel(Modifier.weight(1f).fillMaxWidth(),day,data,progress,ticks[selectedDate].orEmpty(),toggle,open)else Text("No plan data for this date.",color=Muted)
     }
@@ -593,7 +616,12 @@ private fun DailyPlanPanel(modifier:Modifier,day:DayBrief,data:AppData,progress:
         
         val animated by animateFloatAsState(if(tasks.isEmpty())0f else done.toFloat()/tasks.size,tween(500),label="daily-progress")
         LinearProgressIndicator(progress={animated},modifier=Modifier.fillMaxWidth().padding(top=7.dp).height(6.dp).clip(CircleShape),color=Good,trackColor=Panel2)
-        Text("Tasks for this day",color=Muted,fontSize=12.sp,fontWeight=FontWeight.SemiBold,modifier=Modifier.padding(top=12.dp,bottom=6.dp))
+        if(tasks.isNotEmpty() && done==tasks.size){
+            Surface(color=Good.copy(alpha=.13f),shape=RoundedCornerShape(14.dp),modifier=Modifier.fillMaxWidth().padding(top=10.dp)){
+                Text("Day complete · nicely done",color=Good,fontSize=15.sp,fontWeight=FontWeight.SemiBold,modifier=Modifier.padding(13.dp))
+            }
+        }
+        Text("Tasks for this day",color=Muted,fontSize=15.sp,fontWeight=FontWeight.SemiBold,modifier=Modifier.padding(top=12.dp,bottom=6.dp))
         tasks.forEach{task->DailyChecklistRow(task,checked.contains(task.id)){toggle(day.date,task.id)}}
         Text("Scheduled content",color=Muted,fontSize=12.sp,fontWeight=FontWeight.SemiBold,modifier=Modifier.padding(top=13.dp,bottom=6.dp))
         data.items.filter{it.date==day.date}.forEach{item->ContentPreview(item,progress[item.key]?:Progress()){open(item)}}
@@ -602,9 +630,9 @@ private fun DailyPlanPanel(modifier:Modifier,day:DayBrief,data:AppData,progress:
 }
 @Composable
 private fun DailyChecklistRow(task:DailyTask,checked:Boolean,toggle:()->Unit){
-    Row(Modifier.fillMaxWidth().padding(vertical=3.dp).clip(RoundedCornerShape(13.dp)).background(if(checked)Good.copy(alpha=.09f)else Panel.copy(alpha=.88f)).clickable{toggle()}.padding(horizontal=9.dp,vertical=7.dp),verticalAlignment=Alignment.CenterVertically){
+    Row(Modifier.fillMaxWidth().padding(vertical=3.dp).clip(RoundedCornerShape(13.dp)).background(if(checked)Good.copy(alpha=.09f)else Panel.copy(alpha=.88f)).clickable{toggle()}.padding(horizontal=11.dp,vertical=10.dp),verticalAlignment=Alignment.CenterVertically){
         Checkbox(checked=checked,onCheckedChange={toggle()},colors=CheckboxDefaults.colors(checkedColor=Good,uncheckedColor=Muted,checkmarkColor=Bg),modifier=Modifier.size(34.dp))
-        Spacer(Modifier.width(8.dp));Column(Modifier.weight(1f)){Text(task.title,color=if(checked)Good else Color.White,fontSize=13.sp,fontWeight=FontWeight.Medium);if(task.detail.isNotBlank())Text(task.detail,color=Muted,fontSize=10.sp,maxLines=1,overflow=TextOverflow.Ellipsis)}
+        Spacer(Modifier.width(8.dp));Column(Modifier.weight(1f)){Text(task.title,color=if(checked)Good else Color.White,fontSize=15.sp,fontWeight=FontWeight.Medium);if(task.detail.isNotBlank())Text(task.detail,color=Muted,fontSize=12.sp,maxLines=2,overflow=TextOverflow.Ellipsis)}
         
     }
 }
