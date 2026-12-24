@@ -9,13 +9,13 @@
         android:strokeWidth="10"
         android:strokeLineCap="round"
         android:strokeLineJoin="round"
-        android:pathData="M76,28 C68,20 59,17 49,17 C29,17 15,32 15,54 C15,75 30,91 50,91 C61,91 70,87 78,79" />
+        android:pathData="M76,31 C68,23 59,20 49,20 C31,20 19,34 19,54 C19,74 32,88 50,88 C61,88 70,84 78,77" />
     <path
         android:fillColor="#64D9E8"
-        android:pathData="M79,22 A5.5,5.5 0,1 0,79.1 22" />
+        android:pathData="M78,24 C82,24 85,27 85,31 C85,35 82,38 78,38 C74,38 71,35 71,31 C71,27 74,24 78,24 Z" />
     <path
         android:fillColor="#64D9E8"
-        android:pathData="M81,78 A5,5 0,1 0,81.1 78" />
+        android:pathData="M80,70 C84,70 87,73 87,77 C87,81 84,84 80,84 C76,84 73,81 73,77 C73,73 76,70 80,70 Z" />
     <path
         android:fillColor="#FFFFFF"
         android:pathData="M44,42 L44,66 L51,66 L51,42 Z" />
