@@ -1494,7 +1494,7 @@ private fun SettingsScreen(
         }
         item{
             SettingsCard("About Project Cypher","App information and privacy",Icons.Default.Info){
-                SettingInfoRow("Version","1.5.0")
+                SettingInfoRow("Version","1.6.0")
                 SettingInfoRow("Plan","Project Cypher · 2027")
                 SettingInfoRow("Storage","On this device")
                 Divider(Modifier.padding(vertical=8.dp),color=Panel2)
