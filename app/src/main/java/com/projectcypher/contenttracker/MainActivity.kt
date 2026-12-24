@@ -154,7 +154,18 @@ private fun parseCsv(text:String):List<List<String>>{
 private fun readProgress(raw:String):Map<String,Progress> = try{val a=JSONArray(raw);(0 until a.length()).associate{i->val o=a.getJSONObject(i);o.getString("key") to Progress(o.optString("status","Planned"),o.optString("notes"),o.optString("url"),o.optString("views"))}}catch(_:Exception){emptyMap()}
 private fun writeProgress(map:Map<String,Progress>):String=JSONArray().apply{map.forEach{(k,p)->put(JSONObject().apply{put("key",k);put("status",p.status);put("notes",p.notes);put("url",p.url);put("views",p.views)})}}.toString()
 private fun readDailyTicks(raw:String):Map<String,Set<String>> = try{val a=JSONArray(raw);(0 until a.length()).associate{i->val o=a.getJSONObject(i);val c=o.optJSONArray("checks")?:JSONArray();o.getString("date") to (0 until c.length()).map{c.getString(it)}.toSet()}}catch(_:Exception){emptyMap()}
-private fun writeDailyTicks(map:Map<String,Set<String>>):String=JSONArray().apply{map.forEach{(d,c)->put(JSONObject().apply{put("date",d);put("checks",JSONArray().apply{c.forEach{put(it)}})}})}.toString()
+private fun writeDailyTicks(map:Map<String,Set<String>>):String {
+    return JSONArray().apply {
+        map.forEach { (date, checks) ->
+            put(JSONObject().apply {
+                put("date", date)
+                put("checks", JSONArray().apply {
+                    checks.forEach { put(it) }
+                })
+            })
+        }
+    }.toString()
+}
 private fun hashPattern(pattern:List<Int>,salt:ByteArray):ByteArray{val spec=PBEKeySpec(pattern.joinToString("-").toCharArray(),salt,120000,256);return SecretKeyFactory.getInstance("PBKDF2WithHmacSHA1").generateSecret(spec).encoded}
 private fun enc(bytes:ByteArray)=android.util.Base64.encodeToString(bytes,android.util.Base64.NO_WRAP)
 private fun dec(text:String)=android.util.Base64.decode(text,android.util.Base64.NO_WRAP)
@@ -245,8 +256,8 @@ private fun PatternCanvas(key:Int,onComplete:(List<Int>)->Unit){
     val selected=remember(key){mutableStateListOf<Int>()}
     Canvas(Modifier.fillMaxWidth().aspectRatio(1f).clip(RoundedCornerShape(20.dp)).background(Color(0xFF0D1220)).pointerInput(key){
         detectDragGestures(
-            onDragStart={p->hitDot(p,size.width,size.height)?.let{if(!selected.contains(it))selected.add(it)}},
-            onDrag={change,_->hitDot(change.position,size.width,size.height)?.let{if(!selected.contains(it))selected.add(it)};change.consume()},
+            onDragStart={p->hitDot(p,size.width.toFloat(),size.height.toFloat())?.let{if(!selected.contains(it))selected.add(it)}},
+            onDrag={change,_->hitDot(change.position,size.width.toFloat(),size.height.toFloat())?.let{if(!selected.contains(it))selected.add(it)};change.consume()},
             onDragEnd={onComplete(selected.toList())},onDragCancel={selected.clear()}
         )
     }){
@@ -370,15 +381,15 @@ private fun CalendarScreen(data:AppData,progress:Map<String,Progress>,ticks:Map<
         }
         Row(horizontalArrangement=Arrangement.spacedBy(10.dp),verticalAlignment=Alignment.CenterVertically,modifier=Modifier.padding(top=7.dp)){LegendDot(Cyan,"YouTube");LegendDot(Good,"Ethiopian TikTok");Text("Checks save automatically",color=Muted,fontSize=9.sp)}
         Divider(Modifier.padding(vertical=8.dp),color=Panel2)
-        if(day!=null)DailyPlanPanel(day,data,progress,ticks[selectedDate].orEmpty(),toggle,open)else Text("No plan data for this date.",color=Muted)
+        if(day!=null)DailyPlanPanel(Modifier.weight(1f).fillMaxWidth(),day,data,progress,ticks[selectedDate].orEmpty(),toggle,open)else Text("No plan data for this date.",color=Muted)
     }
 }
 @Composable
 private fun LegendDot(color:Color,label:String){Row(verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(4.dp)){Box(Modifier.size(6.dp).background(color,CircleShape));Text(label,color=Muted,fontSize=9.sp)}}
 @Composable
-private fun DailyPlanPanel(day:DayBrief,data:AppData,progress:Map<String,Progress>,checked:Set<String>,toggle:(String,String)->Unit,open:(ContentItem)->Unit){
+private fun DailyPlanPanel(modifier:Modifier,day:DayBrief,data:AppData,progress:Map<String,Progress>,checked:Set<String>,toggle:(String,String)->Unit,open:(ContentItem)->Unit){
     val tasks=tasksFor(day,data);val done=tasks.count{checked.contains(it.id)}
-    Column(Modifier.fillMaxWidth().weight(1f,false).verticalScroll(rememberScrollState()).animateContentSize()){
+    Column(modifier.verticalScroll(rememberScrollState()).animateContentSize()){
         Row(verticalAlignment=Alignment.CenterVertically){
             Column(Modifier.weight(1f)){Text(day.date+" · DAY "+day.day,color=Accent,fontSize=10.sp,fontWeight=FontWeight.Bold,letterSpacing=1.1.sp);Text(day.challenge,color=Color.White,fontSize=17.sp,fontWeight=FontWeight.Bold)}
             Surface(color=Panel2,shape=RoundedCornerShape(12.dp)){Text(done.toString()+"/"+tasks.size,Modifier.padding(horizontal=11.dp,vertical=7.dp),color=Good,fontSize=12.sp,fontWeight=FontWeight.Bold)}
