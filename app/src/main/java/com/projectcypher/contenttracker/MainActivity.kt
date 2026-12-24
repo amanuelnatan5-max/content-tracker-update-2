@@ -640,7 +640,7 @@ private fun ProjectWorkspace(
                 }
                 context.contentResolver.openOutputStream(uri)?.bufferedWriter(Charsets.UTF_8)?.use{it.write(backup.toString(2))}
                 backupMessage="Backup exported successfully."
-            }catch(e:Exception){backupMessage="Backup failed: \${e.message ?: "unable to write file"}"}
+            }catch(e:Exception){backupMessage="Backup failed: "+(e.message ?: "unable to write file")}
         }
     }
     val importLauncher=rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()){uri->
@@ -676,7 +676,7 @@ private fun ProjectWorkspace(
                 scheduleDailyReminder(context,reminderEnabled,reminderHour,reminderMinute)
                 setScreenPrivacy(context,hidePreviews)
                 backupMessage="Backup restored. Your task checkmarks and settings are back."
-            }catch(e:Exception){backupMessage="Restore failed: \${e.message ?: "invalid backup file"}"}
+            }catch(e:Exception){backupMessage="Restore failed: "+(e.message ?: "invalid backup file")}
         }
     }
 
