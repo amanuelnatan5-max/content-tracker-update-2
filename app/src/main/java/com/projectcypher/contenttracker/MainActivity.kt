@@ -590,38 +590,115 @@ private fun ProjectWorkspace(
     saveProgress:(String,Progress)->Unit,
     toggleDaily:(String,String)->Unit,
     prefs:android.content.SharedPreferences,
+    restoreData:(String,String)->Unit,
+    changePattern:()->Unit,
     onLock:()->Unit
 ){
+    val context=LocalContext.current
     var tab by remember{mutableStateOf("Calendar")}
-    var channel by remember{mutableStateOf(Channels.first())}
-    var query by remember{mutableStateOf("")}
-    var selectedDate by remember{mutableStateOf(data.days.firstOrNull{it.date>=todayString()}?.date?:data.days.firstOrNull()?.date.orEmpty())}
-    var month by remember{mutableIntStateOf(((selectedDate.substringOrNull(5,7)?.toIntOrNull()?:1)-1).coerceIn(0,11))}
+    var selectedDate by remember{mutableStateOf<String?>(null)}
+    val firstPlanDate=data.days.firstOrNull{it.date>=todayString()}?.date?:data.days.firstOrNull()?.date.orEmpty()
+    var month by remember{mutableIntStateOf(((firstPlanDate.substringOrNull(5,7)?.toIntOrNull()?:1)-1).coerceIn(0,11))}
     var opened by remember{mutableStateOf<ContentItem?>(null)}
-    var fontScale by remember{mutableFloatStateOf(prefs.getFloat("font_scale",1.22f).coerceIn(.9f,1.6f))}
+
+    var fontScale by remember{mutableFloatStateOf(prefs.getFloat("font_scale",1.25f).coerceIn(.9f,1.7f))}
     var fontStyle by remember{mutableStateOf(prefs.getString("font_style","system")?:"system")}
     var motionEnabled by remember{mutableStateOf(prefs.getBoolean("motion_enabled",true))}
+    var hapticsEnabled by remember{mutableStateOf(prefs.getBoolean("haptics_enabled",true))}
+    var themeStyle by remember{mutableStateOf(prefs.getString("theme_style","midnight")?:"midnight")}
+    var weekStart by remember{mutableStateOf(prefs.getString("week_start","monday")?:"monday")}
+    var reminderEnabled by remember{mutableStateOf(prefs.getBoolean("daily_reminder_enabled",false))}
+    var reminderHour by remember{mutableIntStateOf(prefs.getInt("daily_reminder_hour",19))}
+    var reminderMinute by remember{mutableIntStateOf(prefs.getInt("daily_reminder_minute",0))}
+    var lockOnBackground by remember{mutableStateOf(prefs.getBoolean("lock_on_background",true))}
+    var hidePreviews by remember{mutableStateOf(prefs.getBoolean("hide_screen_previews",true))}
+    var backupMessage by remember{mutableStateOf("")}
     val systemDensity=LocalDensity.current
+
+    val exportLauncher=rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/json")){uri->
+        if(uri!=null){
+            try{
+                val backup=JSONObject().apply{
+                    put("format","project-cypher-backup")
+                    put("version",1)
+                    put("created_at",System.currentTimeMillis())
+                    put("items",prefs.getString("items","[]")?:"[]")
+                    put("daily_ticks",prefs.getString("daily_ticks","[]")?:"[]")
+                    put("font_scale",fontScale.toDouble())
+                    put("font_style",fontStyle)
+                    put("motion_enabled",motionEnabled)
+                    put("haptics_enabled",hapticsEnabled)
+                    put("theme_style",themeStyle)
+                    put("week_start",weekStart)
+                    put("daily_reminder_enabled",reminderEnabled)
+                    put("daily_reminder_hour",reminderHour)
+                    put("daily_reminder_minute",reminderMinute)
+                    put("lock_on_background",lockOnBackground)
+                    put("hide_screen_previews",hidePreviews)
+                }
+                context.contentResolver.openOutputStream(uri)?.bufferedWriter(Charsets.UTF_8)?.use{it.write(backup.toString(2))}
+                backupMessage="Backup exported successfully."
+            }catch(e:Exception){backupMessage="Backup failed: \${e.message ?: "unable to write file"}"}
+        }
+    }
+    val importLauncher=rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()){uri->
+        if(uri!=null){
+            try{
+                val raw=context.contentResolver.openInputStream(uri)?.bufferedReader(Charsets.UTF_8)?.use{it.readText()}
+                    ?:throw IllegalStateException("Could not read the selected file.")
+                val backup=JSONObject(raw)
+                if(backup.optString("format")!="project-cypher-backup")throw IllegalArgumentException("This is not a Project Cypher backup.")
+                val itemsJson=backup.optString("items","[]")
+                val ticksJson=backup.optString("daily_ticks","[]")
+                restoreData(itemsJson,ticksJson)
+                fontScale=backup.optDouble("font_scale",1.25).toFloat().coerceIn(.9f,1.7f)
+                fontStyle=backup.optString("font_style","system")
+                motionEnabled=backup.optBoolean("motion_enabled",true)
+                hapticsEnabled=backup.optBoolean("haptics_enabled",true)
+                themeStyle=backup.optString("theme_style","midnight")
+                weekStart=backup.optString("week_start","monday")
+                reminderEnabled=backup.optBoolean("daily_reminder_enabled",false)
+                reminderHour=backup.optInt("daily_reminder_hour",19).coerceIn(0,23)
+                reminderMinute=backup.optInt("daily_reminder_minute",0).coerceIn(0,59)
+                lockOnBackground=backup.optBoolean("lock_on_background",true)
+                hidePreviews=backup.optBoolean("hide_screen_previews",true)
+                setPalette(themeStyle)
+                prefs.edit()
+                    .putFloat("font_scale",fontScale).putString("font_style",fontStyle)
+                    .putBoolean("motion_enabled",motionEnabled).putBoolean("haptics_enabled",hapticsEnabled)
+                    .putString("theme_style",themeStyle).putString("week_start",weekStart)
+                    .putBoolean("daily_reminder_enabled",reminderEnabled)
+                    .putInt("daily_reminder_hour",reminderHour).putInt("daily_reminder_minute",reminderMinute)
+                    .putBoolean("lock_on_background",lockOnBackground)
+                    .putBoolean("hide_screen_previews",hidePreviews).apply()
+                scheduleDailyReminder(context,reminderEnabled,reminderHour,reminderMinute)
+                setScreenPrivacy(context,hidePreviews)
+                backupMessage="Backup restored. Your task checkmarks and settings are back."
+            }catch(e:Exception){backupMessage="Restore failed: \${e.message ?: "invalid backup file"}"}
+        }
+    }
 
     MaterialTheme(typography=typographyFor(fontStyle)){
         CompositionLocalProvider(
-            LocalDensity provides Density(systemDensity.density, systemDensity.fontScale * fontScale),
-            LocalMotionEnabled provides motionEnabled
+            LocalDensity provides Density(systemDensity.density,systemDensity.fontScale*fontScale),
+            LocalMotionEnabled provides motionEnabled,
+            LocalHapticsEnabled provides hapticsEnabled
         ){
             Scaffold(
                 containerColor=Color.Transparent,
                 bottomBar={
                     NavigationBar(containerColor=Panel.copy(alpha=.98f)){
-                        listOf("Calendar","Settings").forEach{name->
+                        listOf("Calendar","Progress","Settings").forEach{name->
                             val icon=when(name){
                                 "Calendar"->Icons.Default.CalendarMonth
+                                "Progress"->Icons.Default.Insights
                                 else->Icons.Default.Settings
                             }
                             NavigationBarItem(
                                 selected=tab==name,
                                 onClick={tab=name},
                                 icon={Icon(icon,name)},
-                                label={Text(name,fontSize=11.sp)},
+                                label={Text(name,fontSize=12.sp)},
                                 colors=NavigationBarItemDefaults.colors(
                                     selectedIconColor=Accent,
                                     selectedTextColor=Accent,
@@ -641,39 +718,77 @@ private fun ProjectWorkspace(
                             targetState=tab,
                             transitionSpec={
                                 if(motionEnabled){
-                                    fadeIn(tween(300))+slideInHorizontally(tween(300)){it/18} togetherWith fadeOut(tween(180))
-                                }else{
-                                    fadeIn(tween(1)) togetherWith fadeOut(tween(1))
-                                }
+                                    fadeIn(tween(320))+slideInHorizontally(tween(320)){it/16} togetherWith fadeOut(tween(180))
+                                }else fadeIn(tween(1)) togetherWith fadeOut(tween(1))
                             },
-                            label="page"
+                            label="main-tabs"
                         ){screen->
                             when(screen){
-                                "Calendar"->CalendarScreen(data,progress,ticks,selectedDate,{selectedDate=it},month,{delta->
-                                    month=(month+delta+12)%12
-                                    val nextMonth=month+1
-                                    val firstDate=String.format(Locale.US,"2027-%02d-01",nextMonth)
-                                    selectedDate=data.days.firstOrNull{it.date>=firstDate && it.date.startsWith(String.format(Locale.US,"2027-%02d",nextMonth))}?.date?:firstDate
-                                },toggleDaily){opened=it}
+                                "Calendar"->CalendarScreen(
+                                    data=data,
+                                    progress=progress,
+                                    ticks=ticks,
+                                    selectedDate=selectedDate,
+                                    onSelect={selectedDate=it},
+                                    onBack={selectedDate=null},
+                                    month=month,
+                                    onMonth={month=(month+it+12)%12},
+                                    weekStart=weekStart,
+                                    toggle=toggleDaily,
+                                    openContent={opened=it}
+                                )
+                                "Progress"->ProgressScreen(data,progress)
                                 else->SettingsScreen(
                                     fontScale=fontScale,
                                     fontStyle=fontStyle,
                                     motionEnabled=motionEnabled,
+                                    hapticsEnabled=hapticsEnabled,
+                                    themeStyle=themeStyle,
+                                    weekStart=weekStart,
+                                    reminderEnabled=reminderEnabled,
+                                    reminderHour=reminderHour,
+                                    reminderMinute=reminderMinute,
+                                    lockOnBackground=lockOnBackground,
+                                    hidePreviews=hidePreviews,
+                                    backupMessage=backupMessage,
                                     onFontScale={value->fontScale=value;prefs.edit().putFloat("font_scale",value).apply()},
                                     onFontStyle={value->fontStyle=value;prefs.edit().putString("font_style",value).apply()},
                                     onMotion={value->motionEnabled=value;prefs.edit().putBoolean("motion_enabled",value).apply()},
-                                    onLock=onLock
+                                    onHaptics={value->hapticsEnabled=value;prefs.edit().putBoolean("haptics_enabled",value).apply()},
+                                    onTheme={value->themeStyle=value;setPalette(value);prefs.edit().putString("theme_style",value).apply()},
+                                    onWeekStart={value->weekStart=value;prefs.edit().putString("week_start",value).apply()},
+                                    onReminderEnabled={value->
+                                        reminderEnabled=value
+                                        prefs.edit().putBoolean("daily_reminder_enabled",value).apply()
+                                        scheduleDailyReminder(context,value,reminderHour,reminderMinute)
+                                    },
+                                    onReminderTime={hour,minute->
+                                        reminderHour=hour;reminderMinute=minute
+                                        prefs.edit().putInt("daily_reminder_hour",hour).putInt("daily_reminder_minute",minute).apply()
+                                        scheduleDailyReminder(context,reminderEnabled,hour,minute)
+                                    },
+                                    onLockOnBackground={value->lockOnBackground=value;prefs.edit().putBoolean("lock_on_background",value).apply()},
+                                    onHidePreviews={value->hidePreviews=value;prefs.edit().putBoolean("hide_screen_previews",value).apply();setScreenPrivacy(context,value)},
+                                    onLock=onLock,
+                                    onChangePattern=changePattern,
+                                    onExport={exportLauncher.launch("Project-Cypher-Backup-2027.json")},
+                                    onImport={importLauncher.launch(arrayOf("application/json"))},
+                                    onResetProgress={restoreData("[]","[]");backupMessage="Progress and task checkmarks have been reset."}
                                 )
                             }
                         }
                     }
                 }
             }
-            opened?.let{item->
-                ItemEditor(item,progress[item.key]?:Progress(),{saveProgress(item.key,it);opened=null},{opened=null})
-            }
+            opened?.let{item->ItemEditor(item,progress[item.key]?:Progress(),{saveProgress(item.key,it);opened=null},{opened=null})}
         }
     }
+}
+
+private fun setScreenPrivacy(context:Context,enabled:Boolean){
+    val activity=context as? android.app.Activity ?: return
+    if(enabled)activity.window.setFlags(android.view.WindowManager.LayoutParams.FLAG_SECURE,android.view.WindowManager.LayoutParams.FLAG_SECURE)
+    else activity.window.clearFlags(android.view.WindowManager.LayoutParams.FLAG_SECURE)
 }
 private fun String.substringOrNull(start:Int,end:Int)=if(length>=end)substring(start,end)else null
 @Composable
