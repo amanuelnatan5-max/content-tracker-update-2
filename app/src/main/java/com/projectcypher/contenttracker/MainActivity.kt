@@ -453,12 +453,9 @@ private fun ProjectWorkspace(
                 containerColor=Color.Transparent,
                 bottomBar={
                     NavigationBar(containerColor=Panel.copy(alpha=.98f)){
-                        listOf("Calendar","Channels","Library","Insights","Settings").forEach{name->
+                        listOf("Calendar","Settings").forEach{name->
                             val icon=when(name){
                                 "Calendar"->Icons.Default.CalendarMonth
-                                "Channels"->Icons.Default.VideoLibrary
-                                "Library"->Icons.Default.Search
-                                "Insights"->Icons.Default.Insights
                                 else->Icons.Default.Settings
                             }
                             NavigationBarItem(
@@ -499,9 +496,6 @@ private fun ProjectWorkspace(
                                     val firstDate=String.format(Locale.US,"2027-%02d-01",nextMonth)
                                     selectedDate=data.days.firstOrNull{it.date>=firstDate && it.date.startsWith(String.format(Locale.US,"2027-%02d",nextMonth))}?.date?:firstDate
                                 },toggleDaily){opened=it}
-                                "Channels"->ChannelScreen(data,progress,channel,{channel=it}){opened=it}
-                                "Library"->LibraryScreen(data,progress,query,{query=it}){opened=it}
-                                "Insights"->InsightsScreen(data,progress)
                                 else->SettingsScreen(
                                     fontScale=fontScale,
                                     fontStyle=fontStyle,
