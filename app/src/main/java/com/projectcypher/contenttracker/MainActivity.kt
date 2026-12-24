@@ -159,7 +159,7 @@ class MainActivity:FragmentActivity(){
             when{
                 !configured->SecuritySetupScreen(this@MainActivity,prefs){configured=true;unlocked=true}
                 !unlocked->SecurityUnlockScreen(this@MainActivity,prefs){unlocked=true}
-                else->ProjectWorkspace(data,progress,ticks,saveProgress,toggleDaily){unlocked=false}
+                else->ProjectWorkspace(data,progress,ticks,saveProgress,toggleDaily,prefs){unlocked=false}
             }
             }
         }
@@ -406,34 +406,98 @@ private fun hitDot(position:Offset,width:Float,height:Float):Int?{
 }
 
 @Composable
-private fun ProjectWorkspace(data:AppData,progress:Map<String,Progress>,ticks:Map<String,Set<String>>,saveProgress:(String,Progress)->Unit,toggleDaily:(String,String)->Unit,onLock:()->Unit){
-    var tab by remember{mutableStateOf("Calendar")};var channel by remember{mutableStateOf(Channels.first())};var query by remember{mutableStateOf("")}
+private fun ProjectWorkspace(
+    data:AppData,
+    progress:Map<String,Progress>,
+    ticks:Map<String,Set<String>>,
+    saveProgress:(String,Progress)->Unit,
+    toggleDaily:(String,String)->Unit,
+    prefs:android.content.SharedPreferences,
+    onLock:()->Unit
+){
+    var tab by remember{mutableStateOf("Calendar")}
+    var channel by remember{mutableStateOf(Channels.first())}
+    var query by remember{mutableStateOf("")}
     var selectedDate by remember{mutableStateOf(data.days.firstOrNull{it.date>=todayString()}?.date?:data.days.firstOrNull()?.date.orEmpty())}
     var month by remember{mutableIntStateOf(((selectedDate.substringOrNull(5,7)?.toIntOrNull()?:1)-1).coerceIn(0,11))}
     var opened by remember{mutableStateOf<ContentItem?>(null)}
-    Scaffold(containerColor=Color.Transparent,bottomBar={
-        NavigationBar(containerColor=Panel.copy(alpha=.98f)){
-            listOf("Calendar","Channels","Library","Insights").forEach{name->
-                val icon=when(name){"Calendar"->Icons.Default.CalendarMonth;"Channels"->Icons.Default.VideoLibrary;"Library"->Icons.Default.Search;else->Icons.Default.Insights}
-                NavigationBarItem(selected=tab==name,onClick={tab=name},icon={Icon(icon,name)},label={Text(name,fontSize=10.sp)},colors=NavigationBarItemDefaults.colors(selectedIconColor=Accent,selectedTextColor=Accent,indicatorColor=Accent.copy(alpha=.14f),unselectedIconColor=Muted,unselectedTextColor=Muted))
-            }
-        }
-    }){padding->
-        AmbientBackground{
-            Column(Modifier.fillMaxSize().padding(padding)){
-                WorkspaceHeader(onLock)
-                AnimatedContent(targetState=tab,transitionSpec={fadeIn(tween(260))+slideInHorizontally(tween(260)){it/16} togetherWith fadeOut(tween(150))},label="page"){
-                    when(it){
-                        "Calendar"->CalendarScreen(data,progress,ticks,selectedDate,{selectedDate=it},month,{month=(month+it+12)%12},toggleDaily){opened=it}
-                        "Channels"->ChannelScreen(data,progress,channel,{channel=it}){opened=it}
-                        "Library"->LibraryScreen(data,progress,query,{query=it}){opened=it}
-                        else->InsightsScreen(data,progress)
+    var fontScale by remember{mutableFloatStateOf(prefs.getFloat("font_scale",1.22f).coerceIn(.9f,1.6f))}
+    var fontStyle by remember{mutableStateOf(prefs.getString("font_style","system")?:"system")}
+    var motionEnabled by remember{mutableStateOf(prefs.getBoolean("motion_enabled",true))}
+    val systemDensity=LocalDensity.current
+
+    MaterialTheme(typography=typographyFor(fontStyle)){
+        CompositionLocalProvider(
+            LocalDensity provides systemDensity.copy(fontScale=systemDensity.fontScale*fontScale),
+            LocalMotionEnabled provides motionEnabled
+        ){
+            Scaffold(
+                containerColor=Color.Transparent,
+                bottomBar={
+                    NavigationBar(containerColor=Panel.copy(alpha=.98f)){
+                        listOf("Calendar","Channels","Library","Insights","Settings").forEach{name->
+                            val icon=when(name){
+                                "Calendar"->Icons.Default.CalendarMonth
+                                "Channels"->Icons.Default.VideoLibrary
+                                "Library"->Icons.Default.Search
+                                "Insights"->Icons.Default.Insights
+                                else->Icons.Default.Settings
+                            }
+                            NavigationBarItem(
+                                selected=tab==name,
+                                onClick={tab=name},
+                                icon={Icon(icon,name)},
+                                label={Text(name,fontSize=11.sp)},
+                                colors=NavigationBarItemDefaults.colors(
+                                    selectedIconColor=Accent,
+                                    selectedTextColor=Accent,
+                                    indicatorColor=Accent.copy(alpha=.18f),
+                                    unselectedIconColor=Muted,
+                                    unselectedTextColor=Muted
+                                )
+                            )
+                        }
+                    }
+                }
+            ){padding->
+                AmbientBackground(motionEnabled){
+                    Column(Modifier.fillMaxSize().padding(padding)){
+                        WorkspaceHeader(onLock)
+                        AnimatedContent(
+                            targetState=tab,
+                            transitionSpec={
+                                if(motionEnabled){
+                                    fadeIn(tween(300))+slideInHorizontally(tween(300)){it/18} togetherWith fadeOut(tween(180))
+                                }else{
+                                    fadeIn(tween(1)) togetherWith fadeOut(tween(1))
+                                }
+                            },
+                            label="page"
+                        ){screen->
+                            when(screen){
+                                "Calendar"->CalendarScreen(data,progress,ticks,selectedDate,{selectedDate=it},month,{month=(month+it+12)%12},toggleDaily){opened=it}
+                                "Channels"->ChannelScreen(data,progress,channel,{channel=it}){opened=it}
+                                "Library"->LibraryScreen(data,progress,query,{query=it}){opened=it}
+                                "Insights"->InsightsScreen(data,progress)
+                                else->SettingsScreen(
+                                    fontScale=fontScale,
+                                    fontStyle=fontStyle,
+                                    motionEnabled=motionEnabled,
+                                    onFontScale={value->fontScale=value;prefs.edit().putFloat("font_scale",value).apply()},
+                                    onFontStyle={value->fontStyle=value;prefs.edit().putString("font_style",value).apply()},
+                                    onMotion={value->motionEnabled=value;prefs.edit().putBoolean("motion_enabled",value).apply()},
+                                    onLock=onLock
+                                )
+                            }
+                        }
                     }
                 }
             }
+            opened?.let{item->
+                ItemEditor(item,progress[item.key]?:Progress(),{saveProgress(item.key,it);opened=null},{opened=null})
+            }
         }
     }
-    opened?.let{item->ItemEditor(item,progress[item.key]?:Progress(),{saveProgress(item.key,it);opened=null},{opened=null})}
 }
 private fun String.substringOrNull(start:Int,end:Int)=if(length>=end)substring(start,end)else null
 @Composable
@@ -575,6 +639,119 @@ private fun ContentCard(item:ContentItem,p:Progress,open:()->Unit){
         Column(Modifier.padding(12.dp)){Row(verticalAlignment=Alignment.CenterVertically){Text(item.channel,color=Muted,fontSize=10.sp,modifier=Modifier.weight(1f));Text(p.status,color=if(p.status=="Published")Good else Muted,fontSize=9.sp)};Text(item.title,color=Color.White,fontSize=14.sp,fontWeight=FontWeight.SemiBold);if(item.hook.isNotBlank())Text(item.hook,color=Muted,fontSize=12.sp,lineHeight=16.sp,maxLines=2,overflow=TextOverflow.Ellipsis);Text(item.date,color=Muted,fontSize=10.sp,modifier=Modifier.padding(top=6.dp))}
     }
 }
+@Composable
+private fun SettingsScreen(
+    fontScale:Float,
+    fontStyle:String,
+    motionEnabled:Boolean,
+    onFontScale:(Float)->Unit,
+    onFontStyle:(String)->Unit,
+    onMotion:(Boolean)->Unit,
+    onLock:()->Unit
+){
+    val fontChoices=listOf(
+        "system" to "Phone default",
+        "sans" to "Sans",
+        "serif" to "Serif",
+        "mono" to "Mono",
+        "cursive" to "Cursive"
+    )
+    LazyColumn(
+        Modifier.fillMaxSize().padding(horizontal=18.dp),
+        verticalArrangement=Arrangement.spacedBy(14.dp),
+        contentPadding=PaddingValues(bottom=24.dp)
+    ){
+        item{
+            Text("Personalize your workspace",color=Muted,fontSize=14.sp)
+            Text("Settings",color=Color.White,fontSize=30.sp,fontWeight=FontWeight.Bold)
+        }
+        item{
+            Card(colors=CardDefaults.cardColors(containerColor=Panel),shape=RoundedCornerShape(22.dp)){
+                Column(Modifier.fillMaxWidth().padding(18.dp)){
+                    Row(verticalAlignment=Alignment.CenterVertically){
+                        Column(Modifier.weight(1f)){
+                            Text("Text size",color=Color.White,fontSize=19.sp,fontWeight=FontWeight.SemiBold)
+                            Text("Change the size of text throughout the app.",color=Muted,fontSize=13.sp,lineHeight=18.sp)
+                        }
+                        Text(String.format(Locale.US,"%.0f%%",fontScale*100f),color=Accent,fontSize=17.sp,fontWeight=FontWeight.Bold)
+                    }
+                    Slider(
+                        value=fontScale,
+                        onValueChange=onFontScale,
+                        valueRange=.9f..1.6f,
+                        steps=6,
+                        colors=SliderDefaults.colors(thumbColor=Accent,activeTrackColor=Accent,inactiveTrackColor=Panel2)
+                    )
+                    Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.SpaceBetween){
+                        Text("Smaller",color=Muted,fontSize=12.sp)
+                        Text("Larger",color=Muted,fontSize=12.sp)
+                    }
+                    Spacer(Modifier.height(10.dp))
+                    Surface(color=Panel2,shape=RoundedCornerShape(14.dp)){
+                        Column(Modifier.fillMaxWidth().padding(14.dp)){
+                            Text("Aa  Your text preview",color=Color.White,fontSize=20.sp,fontWeight=FontWeight.SemiBold)
+                            Text("Project Cypher · your daily plan",color=Muted,fontSize=14.sp)
+                        }
+                    }
+                }
+            }
+        }
+        item{
+            Card(colors=CardDefaults.cardColors(containerColor=Panel),shape=RoundedCornerShape(22.dp)){
+                Column(Modifier.fillMaxWidth().padding(18.dp)){
+                    Text("Font style",color=Color.White,fontSize=19.sp,fontWeight=FontWeight.SemiBold)
+                    Text("Phone default follows your Samsung font setting.",color=Muted,fontSize=13.sp)
+                    Spacer(Modifier.height(12.dp))
+                    fontChoices.chunked(3).forEach{row->
+                        Row(horizontalArrangement=Arrangement.spacedBy(7.dp),modifier=Modifier.fillMaxWidth()){
+                            row.forEach{(id,label)->
+                                FilterChip(
+                                    selected=fontStyle==id,
+                                    onClick={onFontStyle(id)},
+                                    label={Text(label,fontSize=12.sp)},
+                                    modifier=Modifier.weight(1f)
+                                )
+                            }
+                            repeat(3-row.size){Spacer(Modifier.weight(1f))}
+                        }
+                    }
+                }
+            }
+        }
+        item{
+            Card(colors=CardDefaults.cardColors(containerColor=Panel),shape=RoundedCornerShape(22.dp)){
+                Column(Modifier.fillMaxWidth().padding(18.dp)){
+                    Row(verticalAlignment=Alignment.CenterVertically){
+                        Column(Modifier.weight(1f)){
+                            Text("Motion & animation",color=Color.White,fontSize=18.sp,fontWeight=FontWeight.SemiBold)
+                            Text("Background movement, transitions and selection effects.",color=Muted,fontSize=13.sp,lineHeight=18.sp)
+                        }
+                        Switch(checked=motionEnabled,onCheckedChange=onMotion)
+                    }
+                }
+            }
+        }
+        item{
+            Card(colors=CardDefaults.cardColors(containerColor=Panel),shape=RoundedCornerShape(22.dp)){
+                Column(Modifier.fillMaxWidth().padding(18.dp)){
+                    Text("Privacy & security",color=Color.White,fontSize=19.sp,fontWeight=FontWeight.SemiBold)
+                    Spacer(Modifier.height(5.dp))
+                    Text("Fingerprint is requested automatically when supported. Your saved pattern is the fallback.",color=Muted,fontSize=13.sp,lineHeight=19.sp)
+                    Spacer(Modifier.height(12.dp))
+                    OutlinedButton(onClick=onLock,modifier=Modifier.fillMaxWidth()){
+                        Icon(Icons.Default.Lock,contentDescription=null)
+                        Spacer(Modifier.width(8.dp))
+                        Text("Lock app now",fontSize=14.sp)
+                    }
+                }
+            }
+        }
+        item{
+            Text("Project Cypher · 2027 content workspace",color=Muted,fontSize=12.sp,modifier=Modifier.padding(horizontal=3.dp))
+        }
+    }
+}
+
 @Composable
 private fun InsightsScreen(data:AppData,progress:Map<String,Progress>){
     LazyColumn(Modifier.fillMaxSize().padding(horizontal=18.dp),verticalArrangement=Arrangement.spacedBy(11.dp),contentPadding=PaddingValues(bottom=20.dp)){
