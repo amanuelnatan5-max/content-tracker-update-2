@@ -39,6 +39,7 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectDragGestures
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -51,6 +52,8 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.CalendarMonth
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Fingerprint
+import androidx.compose.material.icons.filled.Flag
+import androidx.compose.material.icons.filled.Public
 import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.filled.Insights
 import androidx.compose.material.icons.filled.Lock
@@ -159,25 +162,50 @@ data class AppData(val days:List<DayBrief>,val items:List<ContentItem>,val instr
 
 class MainActivity:FragmentActivity(){
     var backgroundLockCallback:(()->Unit)?=null
+    @Volatile var biometricPromptActive:Boolean=false
+        private set
 
     fun biometricAvailable():Boolean=
-        BiometricManager.from(this).canAuthenticate(BiometricManager.Authenticators.BIOMETRIC_WEAK)==BiometricManager.BIOMETRIC_SUCCESS
+        BiometricManager.from(this).canAuthenticate(BiometricManager.Authenticators.BIOMETRIC_STRONG)==BiometricManager.BIOMETRIC_SUCCESS
 
     fun requestBiometric(onSuccess:()->Unit,onFallback:()->Unit,onError:(String)->Unit){
-        val prompt=BiometricPrompt(this,ContextCompat.getMainExecutor(this),object:BiometricPrompt.AuthenticationCallback(){
-            override fun onAuthenticationSucceeded(result:BiometricPrompt.AuthenticationResult){onSuccess()}
-            override fun onAuthenticationError(errorCode:Int,errString:CharSequence){
-                if(errorCode==BiometricPrompt.ERROR_NEGATIVE_BUTTON)onFallback()else onError(errString.toString())
-            }
-            override fun onAuthenticationFailed(){ /* Leave the system prompt open for another fingerprint scan. */ }
-        })
-        val info=BiometricPrompt.PromptInfo.Builder()
-            .setTitle("Unlock Project Cypher")
-            .setSubtitle("Verify your identity to open your private workspace")
-            .setAllowedAuthenticators(BiometricManager.Authenticators.BIOMETRIC_WEAK)
-            .setNegativeButtonText("Use pattern")
-            .build()
-        prompt.authenticate(info)
+        val availability=BiometricManager.from(this).canAuthenticate(BiometricManager.Authenticators.BIOMETRIC_STRONG)
+        if(availability!=BiometricManager.BIOMETRIC_SUCCESS){
+            biometricPromptActive=false
+            onError(when(availability){
+                BiometricManager.BIOMETRIC_ERROR_NONE_ENROLLED->"No fingerprint is enrolled. Use your backup pattern, then add a fingerprint in Android Settings."
+                BiometricManager.BIOMETRIC_ERROR_HW_NOT_PRESENT->"This device does not report a fingerprint sensor."
+                BiometricManager.BIOMETRIC_ERROR_HW_UNAVAILABLE->"The fingerprint sensor is temporarily unavailable. Try again or use your pattern."
+                else->"Fingerprint authentication is unavailable. Use your backup pattern."
+            })
+            return
+        }
+        biometricPromptActive=true
+        try{
+            val prompt=BiometricPrompt(this,ContextCompat.getMainExecutor(this),object:BiometricPrompt.AuthenticationCallback(){
+                override fun onAuthenticationSucceeded(result:BiometricPrompt.AuthenticationResult){
+                    biometricPromptActive=false
+                    onSuccess()
+                }
+                override fun onAuthenticationError(errorCode:Int,errString:CharSequence){
+                    biometricPromptActive=false
+                    if(errorCode==BiometricPrompt.ERROR_NEGATIVE_BUTTON)onFallback()else onError(errString.toString())
+                }
+                override fun onAuthenticationFailed(){
+                    // A mismatch is not terminal. Android keeps the fingerprint sheet open for another scan.
+                }
+            })
+            val info=BiometricPrompt.PromptInfo.Builder()
+                .setTitle("Unlock Project Cypher")
+                .setSubtitle("Touch the fingerprint sensor")
+                .setAllowedAuthenticators(BiometricManager.Authenticators.BIOMETRIC_STRONG)
+                .setNegativeButtonText("Use pattern")
+                .build()
+            prompt.authenticate(info)
+        }catch(error:Exception){
+            biometricPromptActive=false
+            onError(error.message ?: "Could not open the fingerprint prompt.")
+        }
     }
 
     override fun onCreate(savedInstanceState:Bundle?){
@@ -245,7 +273,8 @@ class MainActivity:FragmentActivity(){
     }
 
     override fun onStop(){
-        backgroundLockCallback?.invoke()
+        // Android can stop this Activity while showing its system biometric sheet.
+        if(!biometricPromptActive)backgroundLockCallback?.invoke()
         super.onStop()
     }
 }
@@ -690,9 +719,12 @@ private fun ProjectWorkspace(
                 containerColor=Color.Transparent,
                 bottomBar={
                     NavigationBar(containerColor=Panel.copy(alpha=.98f)){
-                        listOf("Calendar","Progress","Settings").forEach{name->
+                        listOf("Calendar","Ethiopian","International","YouTube","Progress","Settings").forEach{name->
                             val icon=when(name){
                                 "Calendar"->Icons.Default.CalendarMonth
+                                "Ethiopian"->Icons.Default.Flag
+                                "International"->Icons.Default.Public
+                                "YouTube"->Icons.Default.VideoLibrary
                                 "Progress"->Icons.Default.Insights
                                 else->Icons.Default.Settings
                             }
@@ -700,7 +732,7 @@ private fun ProjectWorkspace(
                                 selected=tab==name,
                                 onClick={tab=name},
                                 icon={Icon(icon,name)},
-                                label={Text(name,fontSize=12.sp)},
+                                label={Text(name,fontSize=9.sp,maxLines=1,softWrap=false)},
                                 colors=NavigationBarItemDefaults.colors(
                                     selectedIconColor=Accent,
                                     selectedTextColor=Accent,
@@ -715,9 +747,9 @@ private fun ProjectWorkspace(
             ){padding->
                 AmbientBackground(motionEnabled){
                     Column(Modifier.fillMaxSize().padding(padding)){
-                        WorkspaceHeader(onLock)
                         AnimatedContent(
                             targetState=tab,
+                            modifier=Modifier.weight(1f).fillMaxWidth(),
                             transitionSpec={
                                 if(motionEnabled){
                                     fadeIn(tween(320))+slideInHorizontally(tween(320)){it/16} togetherWith fadeOut(tween(180))
@@ -738,6 +770,21 @@ private fun ProjectWorkspace(
                                     weekStart=weekStart,
                                     toggle=toggleDaily,
                                     openContent={opened=it}
+                                )
+                                "Ethiopian"->AccountPlanScreen(
+                                    data=data,progress=progress,channel="Ethiopian TikTok",
+                                    title="Ethiopian content plan",subtitle="Your Amharic adaptation schedule",
+                                    accent=Good,openItem={opened=it}
+                                )
+                                "International"->AccountPlanScreen(
+                                    data=data,progress=progress,channel="International TikTok",
+                                    title="International content plan",subtitle="365 daily documentary challenges",
+                                    accent=Accent,openItem={opened=it}
+                                )
+                                "YouTube"->AccountPlanScreen(
+                                    data=data,progress=progress,channel="YouTube",
+                                    title="YouTube content plan",subtitle="Weekly master documentary episodes",
+                                    accent=Cyan,openItem={opened=it}
                                 )
                                 "Progress"->ProgressScreen(data,progress)
                                 else->SettingsScreen(
@@ -879,51 +926,65 @@ private fun MonthCalendarView(
     onSelect:(String)->Unit
 ){
     val firstDay=if(weekStart=="sunday")Calendar.SUNDAY else Calendar.MONDAY
-    val calendar=remember(month){Calendar.getInstance().apply{clear();set(2027,month,1)}}
-    val count=calendar.getActualMaximum(Calendar.DAY_OF_MONTH)
-    val offset=(calendar.get(Calendar.DAY_OF_WEEK)-firstDay+7)%7
-    val cells=remember(month,count,offset){val raw=List(offset){0}+List(count){it+1};raw+List((7-raw.size%7)%7){0}}
     val labels=if(weekStart=="sunday")listOf("S","M","T","W","T","F","S") else listOf("M","T","W","T","F","S","S")
-
-    Column(Modifier.fillMaxSize().padding(horizontal=18.dp,vertical=12.dp)){
-        Row(verticalAlignment=Alignment.CenterVertically,modifier=Modifier.padding(bottom=17.dp)){
+    Column(Modifier.fillMaxSize().padding(horizontal=14.dp,vertical=8.dp)){
+        Row(verticalAlignment=Alignment.CenterVertically,modifier=Modifier.padding(bottom=10.dp)){
             Column(Modifier.weight(1f)){
                 Text("PROJECT CYPHER  /  2027",color=Muted,fontSize=11.sp,letterSpacing=1.6.sp,fontWeight=FontWeight.SemiBold)
-                Text("Calendar",color=Color.White,fontSize=32.sp,fontWeight=FontWeight.Bold)
+                Text("Calendar",color=Color.White,fontSize=31.sp,fontWeight=FontWeight.Bold)
             }
             IconButton(onClick={onMonth(-1)}){Text("‹",color=Accent,fontSize=32.sp)}
             Text(Months[month],color=Color.White,fontSize=16.sp,fontWeight=FontWeight.SemiBold)
             IconButton(onClick={onMonth(1)}){Text("›",color=Accent,fontSize=32.sp)}
         }
-        Row(Modifier.fillMaxWidth().padding(bottom=9.dp)){
+        Row(Modifier.fillMaxWidth().padding(bottom=7.dp)){
             labels.forEach{label->
                 Text(label,color=Muted,fontSize=12.sp,fontWeight=FontWeight.SemiBold,modifier=Modifier.weight(1f),textAlign=TextAlign.Center)
             }
         }
-        AnimatedContent(targetState=month,label="month-grid"){
-            Column(verticalArrangement=Arrangement.spacedBy(8.dp)){
-                cells.chunked(7).forEach{week->
-                    Row(horizontalArrangement=Arrangement.spacedBy(7.dp)){
+        AnimatedContent(
+            targetState=month,
+            modifier=Modifier.weight(1f).fillMaxWidth(),
+            transitionSpec={fadeIn(tween(240))+slideInHorizontally(tween(240)){it/18} togetherWith fadeOut(tween(140))},
+            label="month-grid"
+        ){shownMonth->
+            val shownCalendar=Calendar.getInstance().apply{clear();set(2027,shownMonth,1)}
+            val shownCount=shownCalendar.getActualMaximum(Calendar.DAY_OF_MONTH)
+            val shownOffset=(shownCalendar.get(Calendar.DAY_OF_WEEK)-firstDay+7)%7
+            val shownRaw=List(shownOffset){0}+List(shownCount){it+1}
+            val shownCells=shownRaw+List((7-shownRaw.size%7)%7){0}
+            Column(Modifier.fillMaxSize(),verticalArrangement=Arrangement.spacedBy(6.dp)){
+                shownCells.chunked(7).forEach{week->
+                    Row(Modifier.fillMaxWidth().weight(1f),horizontalArrangement=Arrangement.spacedBy(6.dp)){
                         week.forEach{number->
                             if(number==0){
-                                Box(Modifier.weight(1f).aspectRatio(1f))
+                                Box(Modifier.weight(1f).fillMaxHeight())
                             }else{
-                                val date=String.format(Locale.US,"2027-%02d-%02d",month+1,number)
+                                val date=String.format(Locale.US,"2027-%02d-%02d",shownMonth+1,number)
                                 val completed=ticks[date].orEmpty().isNotEmpty()
                                 val hasPlan=data.days.any{it.date==date}
+                                val scale by animateFloatAsState(
+                                    if(completed && LocalMotionEnabled.current)1.025f else 1f,
+                                    animationSpec=spring(dampingRatio=Spring.DampingRatioMediumBouncy,stiffness=Spring.StiffnessLow),
+                                    label="day-tile-scale-$date"
+                                )
                                 Surface(
-                                    modifier=Modifier.weight(1f).aspectRatio(1f).clickable(enabled=hasPlan){onSelect(date)},
-                                    shape=RoundedCornerShape(17.dp),
-                                    color=if(completed)Accent.copy(alpha=.16f) else Panel,
-                                    border=if(completed)androidx.compose.foundation.BorderStroke(1.dp,Accent.copy(alpha=.45f))
-                                        else androidx.compose.foundation.BorderStroke(1.dp,Color.White.copy(alpha=.035f))
+                                    modifier=Modifier.weight(1f).fillMaxHeight()
+                                        .graphicsLayer{scaleX=scale;scaleY=scale}
+                                        .clickable(enabled=hasPlan){onSelect(date)},
+                                    shape=RoundedCornerShape(16.dp),
+                                    color=if(completed)Accent.copy(alpha=.18f)else Panel,
+                                    border=androidx.compose.foundation.BorderStroke(
+                                        if(completed)1.5.dp else 1.dp,
+                                        if(completed)Accent.copy(alpha=.55f)else Color.White.copy(alpha=.045f)
+                                    )
                                 ){
                                     Box(contentAlignment=Alignment.Center){
                                         if(hasPlan){
                                             Column(horizontalAlignment=Alignment.CenterHorizontally,verticalArrangement=Arrangement.Center){
-                                                Text(number.toString(),color=Color.White,fontSize=17.sp,fontWeight=FontWeight.Medium)
+                                                Text(number.toString(),color=Color.White,fontSize=17.sp,fontWeight=if(completed)FontWeight.Bold else FontWeight.Medium)
                                                 if(completed){
-                                                    Spacer(Modifier.height(4.dp))
+                                                    Spacer(Modifier.height(5.dp))
                                                     Box(Modifier.size(5.dp).clip(CircleShape).background(Good))
                                                 }
                                             }
@@ -936,11 +997,9 @@ private fun MonthCalendarView(
                 }
             }
         }
-        Spacer(Modifier.weight(1f))
-        Text("Select a date to open its plan.",color=Muted,fontSize=13.sp,modifier=Modifier.align(Alignment.CenterHorizontally).padding(bottom=12.dp))
+        Text("Select a day to open its complete plan.",color=Muted,fontSize=12.sp,modifier=Modifier.align(Alignment.CenterHorizontally).padding(top=8.dp))
     }
 }
-
 @Composable
 private fun DayDetailView(
     day:DayBrief,
@@ -968,10 +1027,10 @@ private fun DayDetailView(
                 IconButton(onClick=onBack){Icon(Icons.Default.ArrowBack,contentDescription="Back to calendar",tint=Accent)}
                 Column(Modifier.weight(1f)){
                     Text(day.date,color=Muted,fontSize=12.sp,fontWeight=FontWeight.Medium)
-                    Text("Day \${day.day} · \${day.weekday}",color=Color.White,fontSize=20.sp,fontWeight=FontWeight.Bold)
+                    Text("Day ${day.day} · ${day.weekday}",color=Color.White,fontSize=20.sp,fontWeight=FontWeight.Bold)
                 }
                 Surface(color=Panel2,shape=RoundedCornerShape(12.dp)){
-                    Text("$complete/\${tasks.size}",color=Good,fontSize=14.sp,fontWeight=FontWeight.Bold,modifier=Modifier.padding(horizontal=13.dp,vertical=9.dp))
+                    Text("$complete/${tasks.size}",color=Good,fontSize=14.sp,fontWeight=FontWeight.Bold,modifier=Modifier.padding(horizontal=13.dp,vertical=9.dp))
                 }
             }
         }
@@ -1120,6 +1179,84 @@ private fun ContentCard(item:ContentItem,p:Progress,open:()->Unit){
         Column(Modifier.padding(12.dp)){Row(verticalAlignment=Alignment.CenterVertically){Text(item.channel,color=Muted,fontSize=10.sp,modifier=Modifier.weight(1f));Text(p.status,color=if(p.status=="Published")Good else Muted,fontSize=9.sp)};Text(item.title,color=Color.White,fontSize=14.sp,fontWeight=FontWeight.SemiBold);if(item.hook.isNotBlank())Text(item.hook,color=Muted,fontSize=12.sp,lineHeight=16.sp,maxLines=2,overflow=TextOverflow.Ellipsis);Text(item.date,color=Muted,fontSize=10.sp,modifier=Modifier.padding(top=6.dp))}
     }
 }
+@Composable
+private fun AccountPlanScreen(
+    data:AppData,
+    progress:Map<String,Progress>,
+    channel:String,
+    title:String,
+    subtitle:String,
+    accent:Color,
+    openItem:(ContentItem)->Unit
+){
+    var query by remember(channel){mutableStateOf("")}
+    var statusFilter by remember(channel){mutableStateOf("All")}
+    val allItems=data.items.filter{it.channel==channel}.sortedBy{it.date}
+    val visible=allItems.filter{item->
+        val p=progress[item.key]?:Progress()
+        val matchesStatus=statusFilter=="All" || p.status==statusFilter
+        val matchesQuery=query.isBlank() || listOf(item.title,item.hook,item.brief,item.production,item.date,item.label).any{it.contains(query,true)}
+        matchesStatus&&matchesQuery
+    }
+    val published=allItems.count{progress[it.key]?.status=="Published"}
+    val fraction=if(allItems.isEmpty())0f else published.toFloat()/allItems.size
+    val animated by animateFloatAsState(fraction,tween(700),label="plan-progress-$channel")
+    val grouped=visible.groupBy{it.date.take(7)}
+    LazyColumn(
+        Modifier.fillMaxSize().padding(horizontal=16.dp),
+        verticalArrangement=Arrangement.spacedBy(9.dp),
+        contentPadding=PaddingValues(top=12.dp,bottom=24.dp)
+    ){
+        item{
+            Column(Modifier.fillMaxWidth().padding(bottom=5.dp)){
+                Text("PROJECT CYPHER  /  2027",color=Muted,fontSize=11.sp,letterSpacing=1.5.sp,fontWeight=FontWeight.SemiBold)
+                Text(title,color=Color.White,fontSize=26.sp,fontWeight=FontWeight.Bold)
+                Text(subtitle,color=Muted,fontSize=13.sp)
+                Spacer(Modifier.height(12.dp))
+                Row(verticalAlignment=Alignment.CenterVertically){
+                    Column(Modifier.weight(1f)){
+                        Text(published.toString()+" / "+allItems.size+" published",color=Color.White,fontSize=14.sp,fontWeight=FontWeight.SemiBold)
+                        Text((allItems.size-published).toString()+" remaining in the plan",color=Muted,fontSize=11.sp)
+                    }
+                    Text(((fraction*100).toInt()).toString()+"%",color=accent,fontSize=20.sp,fontWeight=FontWeight.Bold)
+                }
+                LinearProgressIndicator(progress={animated},modifier=Modifier.fillMaxWidth().padding(top=6.dp).height(6.dp).clip(CircleShape),color=accent,trackColor=Panel2)
+            }
+        }
+        item{
+            OutlinedTextField(value=query,onValueChange={query=it},modifier=Modifier.fillMaxWidth(),singleLine=true,label={Text("Search this content plan")},leadingIcon={Icon(Icons.Default.Search,contentDescription=null)})
+        }
+        item{
+            Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),horizontalArrangement=Arrangement.spacedBy(7.dp)){
+                listOf("All","Planned","In Progress","Recorded","Edited / Ready","Published","Skipped").forEach{status->
+                    FilterChip(selected=statusFilter==status,onClick={statusFilter=status},label={Text(status,fontSize=11.sp)})
+                }
+            }
+        }
+        item{Text(visible.size.toString()+" items",color=Muted,fontSize=12.sp)}
+        grouped.forEach{(monthKey,monthItems)->
+            item(key="section:"+channel+":"+monthKey){
+                Text(monthKeyToTitle(monthKey),color=accent,fontSize=16.sp,fontWeight=FontWeight.SemiBold,modifier=Modifier.padding(top=8.dp,bottom=2.dp))
+            }
+            items(monthItems,key={it.key}){item->
+                ContentCard(item,progress[item.key]?:Progress()){openItem(item)}
+            }
+        }
+        if(visible.isEmpty()){
+            item{
+                Card(colors=CardDefaults.cardColors(containerColor=Panel),shape=RoundedCornerShape(18.dp)){
+                    Text("No items match this search or status filter.",color=Muted,fontSize=14.sp,modifier=Modifier.fillMaxWidth().padding(18.dp))
+                }
+            }
+        }
+    }
+}
+
+private fun monthKeyToTitle(key:String):String{
+    val month=key.substringOrNull(5,7)?.toIntOrNull()?.minus(1)
+    return if(month!=null && month in 0..11)Months[month]+" 2027" else key
+}
+
 @Composable
 private fun SettingsScreen(
     fontScale:Float,
