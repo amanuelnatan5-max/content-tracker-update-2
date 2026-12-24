@@ -174,7 +174,7 @@ class MainActivity:FragmentActivity(){
             biometricPromptActive=false
             onError(when(availability){
                 BiometricManager.BIOMETRIC_ERROR_NONE_ENROLLED->"No fingerprint is enrolled. Use your backup pattern, then add a fingerprint in Android Settings."
-                BiometricManager.BIOMETRIC_ERROR_HW_NOT_PRESENT->"This device does not report a fingerprint sensor."
+                BiometricManager.BIOMETRIC_ERROR_NO_HARDWARE->"This device does not report a fingerprint sensor."
                 BiometricManager.BIOMETRIC_ERROR_HW_UNAVAILABLE->"The fingerprint sensor is temporarily unavailable. Try again or use your pattern."
                 else->"Fingerprint authentication is unavailable. Use your backup pattern."
             })
